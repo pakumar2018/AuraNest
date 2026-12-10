@@ -7,7 +7,7 @@ import { store, FAMILY, MESSAGES, ENTRIES, EVENTS, ANNOUNCE } from './data/store
 const who = id => FAMILY.find(m => m.id === id) || { id, name: 'Someone', face: '🐣', c: '#999', role: 'kid' };
 const NEST_NAME = () => store.nestName || 'Our Nest';
 let savedSeason = 'auto'; try { savedSeason = localStorage.getItem('nest-season') || 'auto'; } catch {}
-const state = { season: savedSeason, me: null, tab: 'home', chat: 'family', jfilter: 'all', jsum: 'week', screen: 'welcome', ttt: Array(9).fill(''), game: null, store: 'drive' };
+const state = { trial: false, season: savedSeason, me: null, tab: 'home', chat: 'family', jfilter: 'all', jsum: 'week', screen: 'welcome', ttt: Array(9).fill(''), game: null, store: 'drive' };
 const isKid = () => who(state.me).role === 'kid';
 
 const AI_CHAT = [{ from: 'ai', text: 'Hi! 🌙 I\'m your AI Friend. Only what you type here comes to me. Your family chats never do.' }];
@@ -108,7 +108,7 @@ const seasonPicker = () => `<div class="seasons">${SEASONS.map(([k, i, l]) => `<
 // ---------- screens ----------
 function welcome() {
   return `<div class="welcome">${snow(40, 3)}
-    <div class="hero">${LOGO.replace('class="logo"', 'style="width:150px;height:150px;filter:drop-shadow(0 10px 24px #0006)"')}</div>
+    <div class="hero">${LOGO.replace('class="logo"', 'style="width:112px;height:112px;filter:drop-shadow(0 10px 24px #0006)"')}</div>
     <h1>Aura Nest</h1>
     <p class="tag">Every family has an aura.<br>Aura Nest gives it a safe home.</p>
     <div class="promise">
@@ -116,10 +116,12 @@ function welcome() {
       <div>🚫 No ads. No tracking. Ever.</div>
       <div>☁️ <span>Saved where <u>you</u> choose: Drive, Aura cloud or this device</span></div>
     </div>
-    <button class="btn primary block" data-go="enter">Continue with Google</button>
-    <button class="btn block" data-go="enter">Continue with email</button>
-    <p class="muted small">Preview with a made-up family. Nothing is saved or sent.</p>
+    <button class="btn primary block" data-go="google">Continue with Google</button>
+    <button class="btn block" data-go="email">Continue with email</button>
     <p class="muted small">Kids join with a picture + PIN that a parent sets up. No email needed.</p>
+    <div class="or"><span>or</span></div>
+    <button class="btn block trial-btn" data-go="trial">👀 Take a tour with a made-up family</button>
+    <p class="muted small">Trial mode: meet The Sunny Nest. Nothing is saved or sent.</p>
   </div>`;
 }
 
@@ -292,7 +294,7 @@ function nest() {
       <div class="mem"><span class="nm" style="font-size:15px">Kids see Family posts only</span><span class="chip fam">On</span></div>
       <div class="mem"><span class="nm" style="font-size:15px">Kids' journals visible to parents</span><span class="chip fam">Always</span></div>
       <div class="mem"><span class="nm" style="font-size:15px">AI Friend for kids</span><span class="chip me">Off</span></div></div>`}
-    <button class="btn block" data-go="welcome">Sign out</button>
+    <button class="btn block" data-go="welcome">${state.trial ? 'Exit trial' : 'Sign out'}</button>
   </div>`;
 }
 
@@ -443,9 +445,10 @@ function render() {
   $('#app').innerHTML = `<div class="shell">
     <header class="top"><div class="brand">${LOGO}<div style="min-width:0"><h1>${TITLES[state.tab]}</h1><span class="e2e">🔐 Private · end-to-end encrypted</span></div></div>
       <button class="me-btn" id="meBtn">${av(me, 'sm')}${me.name} ▾</button></header>
-    <div id="menu" class="menu hidden">${store.personas().length > 1 ? `<div class="hd">Preview as</div>
+    <div id="menu" class="menu hidden">${store.personas().length > 1 ? `<div class="hd">Try it as</div>
       ${FAMILY.map(m => `<button data-me="${m.id}" class="${m.id === state.me ? 'on' : ''}">${av(m, 'sm')}<span>${m.name}<small>${m.role === 'parent' ? 'Parent' : 'Kid · ' + m.age}</small></span></button>`).join('')}` : ''}
       <div class="hd" style="margin-top:6px">Season</div><div style="padding:0 4px 4px">${seasonPicker()}</div><div class="hd" style="margin-top:6px">Nest</div><button data-tab="nest">🪺 My Nest & privacy</button></div>
+    ${state.trial ? `<div class="trialbar"><span>👀 <b>Trial</b> · made-up family</span><button data-go="switch">Switch person</button><button data-go="welcome">Exit</button></div>` : ''}
     <main>${view}</main>
     <nav class="nav">${TABS.map(([k, i, l]) => `<button data-tab="${k}" class="${state.tab === k ? 'on' : ''}"><span class="ic">${i}</span>${l}</button>`).join('')}</nav>
   </div>`;
@@ -456,13 +459,15 @@ document.addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
   const d = t.dataset;
   if (doodle.click(t)) return;
-  if (d.go === 'enter') {
+  if (d.go === 'google' || d.go === 'email') { toast('Sign-in opens when Aura Nest goes live. Take the tour meanwhile 👀'); return; }
+  if (d.go === 'switch') { $('#menu').classList.remove('hidden'); return; }
+  if (d.go === 'trial') {
     t.disabled = true; t.textContent = 'Opening your Nest… 🔐';
-    store.startDemo().then(() => { state.me = store.me; state.screen = 'app'; state.tab = 'home'; render(); toast(`Welcome to ${NEST_NAME()} 🪺`); })
+    store.startDemo().then(() => { state.trial = true; state.me = store.me; state.screen = 'app'; state.tab = 'home'; render(); scrollTo(0, 0); toast(`Welcome to ${NEST_NAME()}! You're Mom. Tap Switch person to see it as a kid.`); })
       .catch(err => { t.disabled = false; t.textContent = 'Try again'; toast(err.message); });
     return;
   }
-  if (d.go === 'welcome') { state.screen = 'welcome'; render(); scrollTo(0, 0); return; }
+  if (d.go === 'welcome') { doodle.reset(); state.trial = false; state.screen = 'welcome'; state.tab = 'home'; state.game = null; render(); scrollTo(0, 0); return; }
   if (t.id === 'meBtn') { $('#menu').classList.toggle('hidden'); return; }
   if (d.season) { state.season = d.season; try { localStorage.setItem('nest-season', d.season); } catch {} const keep = !$('#menu')?.classList.contains('hidden'); render(); if (keep) $('#menu').classList.remove('hidden'); toast(d.season === 'auto' ? `Auto: it's ${season()} now` : `${SEASONS.find(x => x[0] === d.season)[1]} ${SEASONS.find(x => x[0] === d.season)[2]} look on`); return; }
   if (d.me) { doodle.reset(); store.use(d.me).then(() => { state.me = d.me; state.chat = 'family'; state.jfilter = 'all'; render(); toast(`Now viewing as ${who(d.me).name} (${who(d.me).role === 'kid' ? 'Kid' : 'Parent'})`); }); return; }

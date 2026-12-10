@@ -334,3 +334,18 @@ body[data-season="spring"] .chip.par, body[data-season="summer"] .chip.par, body
 .seasons button { display: grid; justify-items: center; gap: 2px; padding: 10px 2px; border-radius: 16px; background: var(--card); border: 2px solid var(--line); font: 600 12px var(--head); }
 .seasons button span { font-size: 24px; }
 .seasons button.on { border-color: var(--coral); background: color-mix(in srgb, var(--coral) 12%, white); }
+
+/* ---------- trial mode ---------- */
+.or { display: flex; align-items: center; gap: 10px; color: #C3CDE6; font: 700 12px var(--body); margin: 2px 0; }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: #ffffff33; }
+.welcome .btn.trial-btn { background: transparent; color: white; border: 2px dashed #ffffff88; box-shadow: none; }
+.trialbar { display: flex; align-items: center; gap: 8px; margin: 2px 18px 8px; padding: 8px 10px 8px 12px; border-radius: 16px;
+  background: color-mix(in srgb, var(--sun) 22%, white); border: 2px dashed color-mix(in srgb, var(--sun) 60%, var(--line)); font-size: 13px; }
+.trialbar span { flex: 1; min-width: 0; }
+.trialbar button { padding: 6px 10px; border-radius: 12px; background: var(--card); border: 2px solid var(--line); font: 600 12px var(--head); white-space: nowrap; }
+.welcome { gap: 11px; padding-top: 22px; padding-bottom: 22px; }
+.welcome h1 { font-size: 36px; }
+.welcome .promise { gap: 6px; margin: 2px 0 8px; }
+.welcome .promise div { padding: 8px 12px; font-size: 15px; }
+.welcome .tag { margin-bottom: 4px; }
+.welcome p.muted { margin: 0; }
