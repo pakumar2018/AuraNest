@@ -1,18 +1,18 @@
 // Aura Nest, look-and-feel preview. Everything here runs on made-up demo data in the browser:
 // no sign-in, no network, nothing saved. The real app wires these screens to Amplify (see amplify/).
-import { ART_PAGES } from './art-pages.js';
+import { createDoodle } from './doodle.js';
 
 // ---------- demo family ----------
 const FAMILY = [
-  { id: 'mom', name: 'Mom', role: 'parent', face: '🦊', c: '#FF6B57', on: true },
-  { id: 'dad', name: 'Dad', role: 'parent', face: '🐻', c: '#5AA8F5', on: false },
-  { id: 'anya', name: 'Anya', role: 'kid', age: 9, face: '🐰', c: '#C65BCF', on: true },
-  { id: 'leo', name: 'Leo', role: 'kid', age: 6, face: '🐯', c: '#FFB020', on: false },
+  { id: 'mom', name: 'Mom', role: 'parent', face: '🦊', c: '#D94F5C', on: true },
+  { id: 'dad', name: 'Dad', role: 'parent', face: '🐻', c: '#6FA8DC', on: false },
+  { id: 'anya', name: 'Anya', role: 'kid', age: 9, face: '🐰', c: '#8C6BB1', on: true },
+  { id: 'leo', name: 'Leo', role: 'kid', age: 6, face: '🐯', c: '#E0A03A', on: false },
 ];
 const who = id => FAMILY.find(m => m.id === id);
 const NEST = 'The Sunny Nest';
 
-const state = { me: 'mom', tab: 'home', chat: 'family', jfilter: 'all', jsum: 'week', screen: 'welcome', color: '#FF6B57', fills: {}, ttt: Array(9).fill(''), page: 'house', game: null, store: 'drive' };
+const state = { me: 'mom', tab: 'home', chat: 'family', jfilter: 'all', jsum: 'week', screen: 'welcome', ttt: Array(9).fill(''), game: null, store: 'drive' };
 const isKid = () => who(state.me).role === 'kid';
 
 // vis: family | parents | me (me = only the author)
@@ -38,12 +38,12 @@ let ENTRIES = [
   { by: 'dad', kind: 'photo', vis: 'family', when: 'Sun', title: 'Sunday park day', note: 'First snow of the season! Snowman named Kevin.', thumb: '⛄', bg: 'linear-gradient(135deg,#DDEBFF,#F2E9FF)', mood: '😊' },
 ];
 const EVENTS = [
-  { d: 12, mon: 'DEC', title: 'Soccer practice', sub: 'Anya · 10:00 AM', vis: 'family', dot: '#22B39B' },
-  { d: 14, mon: 'DEC', title: 'Pancake Saturday 🥞', sub: 'Everyone · 9:00 AM', vis: 'family', dot: '#FFC23D' },
-  { d: 15, mon: 'DEC', title: 'Dentist', sub: 'Leo · 4:00 PM', vis: 'family', dot: '#5AA8F5' },
-  { d: 18, mon: 'DEC', title: 'Plan Anya\'s surprise party', sub: 'Parents only · 8:30 PM', vis: 'parents', dot: '#FF6B57' },
-  { d: 21, mon: 'DEC', title: '🎂 Grandma\'s birthday', sub: 'Every year · call her!', vis: 'family', dot: '#C65BCF', count: 'in 11 days' },
-  { d: 25, mon: 'DEC', title: '🎄 Christmas', sub: 'Every year', vis: 'family', dot: '#22B39B', count: 'in 15 days' },
+  { d: 12, mon: 'DEC', title: 'Soccer practice', sub: 'Anya · 10:00 AM', vis: 'family', dot: '#2F8F7A' },
+  { d: 14, mon: 'DEC', title: 'Pancake Saturday 🥞', sub: 'Everyone · 9:00 AM', vis: 'family', dot: '#F2B544' },
+  { d: 15, mon: 'DEC', title: 'Dentist', sub: 'Leo · 4:00 PM', vis: 'family', dot: '#6FA8DC' },
+  { d: 18, mon: 'DEC', title: 'Plan Anya\'s surprise party', sub: 'Parents only · 8:30 PM', vis: 'parents', dot: '#D94F5C' },
+  { d: 21, mon: 'DEC', title: '🎂 Grandma\'s birthday', sub: 'Every year · call her!', vis: 'family', dot: '#8C6BB1', count: 'in 11 days' },
+  { d: 25, mon: 'DEC', title: '🎄 Christmas', sub: 'Every year', vis: 'family', dot: '#2F8F7A', count: 'in 15 days' },
 ];
 const ANNOUNCE = { by: 'dad', text: 'Grandparents are visiting this weekend! Rooms tidy by Friday please 🧹😄', reacts: { '👍': ['mom', 'anya'], '❤️': ['leo'], '😂': [] } };
 
@@ -67,21 +67,55 @@ function toast(msg) {
 }
 
 const LOGO = `<svg class="logo" viewBox="0 0 64 64" aria-hidden="true">
-  <circle cx="22" cy="28" r="10" fill="#FF6B57"/><circle cx="32" cy="22" r="11" fill="#FFC23D"/><circle cx="43" cy="28" r="10" fill="#22B39B"/>
-  <circle cx="19" cy="26" r="1.8" fill="#3A2846"/><circle cx="25" cy="26" r="1.8" fill="#3A2846"/>
-  <circle cx="29" cy="20" r="1.8" fill="#3A2846"/><circle cx="35" cy="20" r="1.8" fill="#3A2846"/>
-  <circle cx="40" cy="26" r="1.8" fill="#3A2846"/><circle cx="46" cy="26" r="1.8" fill="#3A2846"/>
-  <path d="M30 25 l2 3 l2 -3 z" fill="#FF8B3D"/>
-  <path d="M6 32 Q32 26 58 32 Q56 52 32 54 Q8 52 6 32 Z" fill="#B97A4E"/>
-  <path d="M8 34 Q32 30 56 34 M10 40 Q32 37 54 40 M14 46 Q32 44 50 46" stroke="#8E5A36" stroke-width="2" fill="none" stroke-linecap="round"/>
+  <defs><linearGradient id="lgSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22305C"/><stop offset="1" stop-color="#4C5F98"/></linearGradient>
+  <radialGradient id="lgGlow" cx=".5" cy=".55" r=".5"><stop offset="0" stop-color="#FFD27A" stop-opacity=".7"/><stop offset="1" stop-color="#FFD27A" stop-opacity="0"/></radialGradient></defs>
+  <rect x="1" y="1" width="62" height="62" rx="18" fill="url(#lgSky)"/>
+  <circle cx="50" cy="13" r="5" fill="#F5D27A"/><circle cx="52.5" cy="11.5" r="4.4" fill="#2A3966"/>
+  <circle cx="11" cy="12" r="1.2" fill="#fff"/><circle cx="19" cy="7" r=".9" fill="#fff"/><circle cx="40" cy="7" r="1" fill="#fff"/><circle cx="8" cy="24" r=".9" fill="#fff"/><circle cx="57" cy="26" r="1" fill="#fff"/>
+  <circle cx="32" cy="34" r="22" fill="url(#lgGlow)"/>
+  <circle cx="20.5" cy="35" r="8.5" fill="#8FC1EA"/><circle cx="43.5" cy="35" r="8.5" fill="#E06371"/>
+  <circle cx="32" cy="30" r="10.5" fill="#F5C15A"/>
+  <path d="M21.6 28.5 Q22 17.5 32 17.2 Q42 17.5 42.4 28.5 Z" fill="#D94F5C"/><rect x="21.2" y="25.6" width="21.6" height="4" rx="2" fill="#FFFCF7"/>
+  <circle cx="32" cy="16.2" r="3.2" fill="#FFFCF7"/>
+  <circle cx="28.3" cy="32" r="1.6" fill="#22304A"/><circle cx="35.7" cy="32" r="1.6" fill="#22304A"/><path d="M30.2 34.6 L32 37 L33.8 34.6 Z" fill="#E8833A"/>
+  <circle cx="17.6" cy="34" r="1.4" fill="#22304A"/><circle cx="23" cy="34" r="1.4" fill="#22304A"/>
+  <circle cx="41" cy="34" r="1.4" fill="#22304A"/><circle cx="46.4" cy="34" r="1.4" fill="#22304A"/>
+  <path d="M8 40 Q32 36 56 40 Q54 57.5 32 58.5 Q10 57.5 8 40 Z" fill="#A8714A"/>
+  <path d="M11 46 Q32 43 53 46 M14 52 Q32 50 50 52" stroke="#7E5134" stroke-width="2" fill="none" stroke-linecap="round"/>
+  <path d="M6.5 41 Q9 36 14 39 Q18 35 23 38.5 Q27.5 35.5 32 38.5 Q36.5 35.5 41 38.5 Q46 35 50 39 Q55 36 57.5 41 Q32 45.5 6.5 41 Z" fill="#F4F8FC"/>
+</svg>`;
+
+// Gentle falling snow. Positions come from a fixed seed so the layout doesn't jump on every redraw.
+function snow(n, seed = 7) {
+  let x = seed; const r = () => (x = (x * 9301 + 49297) % 233280) / 233280;
+  return `<div class="snow" aria-hidden="true">${Array.from({ length: n }, () =>
+    `<i style="left:${(r() * 100).toFixed(1)}%;--s:${(2 + r() * 4).toFixed(1)}px;--d:${(6 + r() * 8).toFixed(1)}s;--dl:-${(r() * 12).toFixed(1)}s;--x:${(r() * 40 - 20).toFixed(0)}px"></i>`).join('')}</div>`;
+}
+const SCENE = `<svg class="bg" viewBox="0 0 360 190" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <defs><linearGradient id="scSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1F2B52"/><stop offset="1" stop-color="#4C5F98"/></linearGradient>
+  <radialGradient id="scWin" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#FFD27A" stop-opacity=".85"/><stop offset="1" stop-color="#FFD27A" stop-opacity="0"/></radialGradient></defs>
+  <rect width="360" height="190" fill="url(#scSky)"/>
+  <circle cx="318" cy="34" r="26" fill="#F5D27A" opacity=".12"/><circle cx="318" cy="34" r="13" fill="#F5D27A"/><circle cx="324" cy="30" r="11" fill="#22305C"/>
+  <g fill="#fff" opacity=".8"><circle cx="40" cy="26" r="1.2"/><circle cx="120" cy="14" r="1"/><circle cx="200" cy="30" r="1.3"/><circle cx="260" cy="12" r="1"/><circle cx="160" cy="52" r=".9"/><circle cx="286" cy="64" r="1"/></g>
+  <path d="M0 132 Q70 104 150 124 T360 112 V190 H0 Z" fill="#C3D3EA"/>
+  <g fill="#1F4B4E"><path d="M36 128 l12 -34 l12 34 z"/><path d="M58 126 l9 -26 l9 26 z"/><path d="M146 124 l10 -28 l10 28 z"/></g>
+  <g fill="#F4F8FC"><path d="M43 102 l5 -8 l5 8 q-5 2 -10 0z"/><path d="M63 106 l4 -6 l4 6 q-4 2 -8 0z"/><path d="M151 104 l5 -8 l5 8 q-5 2 -10 0z"/></g>
+  <circle cx="268" cy="132" r="34" fill="url(#scWin)"/>
+  <path d="M282 92 v-14 h10 v20" fill="#5B3A29"/>
+  <path d="M290 74 q-8 -10 2 -18 q10 -8 2 -18" stroke="#fff" stroke-opacity=".45" stroke-width="4" fill="none" stroke-linecap="round"/>
+  <rect x="236" y="110" width="68" height="44" rx="3" fill="#7A4B33"/>
+  <path d="M228 112 L270 84 L312 112 Z" fill="#5B3A29"/><path d="M226 113 Q248 96 270 82 Q292 96 314 113 Q300 108 290 111 Q280 106 270 110 Q258 105 248 110 Q238 106 226 113 Z" fill="#F4F8FC"/>
+  <rect x="248" y="122" width="18" height="16" rx="2" fill="#FFD27A"/><path d="M257 122 v16 M248 130 h18" stroke="#7A4B33" stroke-width="2"/>
+  <rect x="276" y="128" width="14" height="26" rx="2" fill="#4A2D20"/>
+  <path d="M0 160 Q90 138 190 156 T360 150 V190 H0 Z" fill="#EEF4FB"/>
 </svg>`;
 
 // ---------- screens ----------
 function welcome() {
-  return `<div class="welcome">
-    <div class="hero">${LOGO.replace('class="logo"', 'style="width:170px;height:170px"')}</div>
+  return `<div class="welcome">${snow(40, 3)}
+    <div class="hero">${LOGO.replace('class="logo"', 'style="width:150px;height:150px;filter:drop-shadow(0 10px 24px #0006)"')}</div>
     <h1>Aura Nest</h1>
-    <p class="tag">Your family's private space.<br>Just you and your people.</p>
+    <p class="tag">Your family's cozy, private space.<br>Just you and your people.</p>
     <div class="promise">
       <div>🔐 <span>End-to-end encrypted. Even we can't read it.</span></div>
       <div>🚫 No ads. No tracking. Ever.</div>
@@ -99,12 +133,12 @@ function home() {
   const today = EVENTS.filter(canSee).slice(0, 3);
   const r = ANNOUNCE.reacts;
   return `${isKid() ? `<div class="kidbanner"><span class="star">⭐</span><span>Hi ${me.name}! You have 2 stars this week. Draw something today?</span></div>` : ''}
-  <div class="hello"><p class="muted" style="margin:10px 0 0">Wednesday, December 10</p><h2>Good evening, ${me.name} ${me.face}</h2></div>
+  <div class="scene">${SCENE}${snow(22)}<div class="txt"><p>Wednesday, December 10 · −6°C ❄️</p><h2>Good evening, ${me.name} ${me.face}</h2></div></div>
   <div class="family-row">${FAMILY.map(m => `<div class="m">${av(m, '', true)}<span>${m.id === state.me ? 'You' : m.name}</span></div>`).join('')}</div>
   <div class="pad stack" style="margin-top:12px">
     <div class="tiles">
       <button class="tile" data-tab="calls"><span class="ic" style="background:#DDF5EF">📞</span>Call</button>
-      <button class="tile" data-tab="journal"><span class="ic" style="background:#FFE6DF">📒</span>Journal</button>
+      <button class="tile" data-tab="journal"><span class="ic" style="background:#FBE3E1">📒</span>Journal</button>
       <button class="tile" data-tab="play"><span class="ic" style="background:#FFF0C7">🎨</span>Play</button>
       <button class="tile" data-tab="board"><span class="ic" style="background:#E8F2FF">📅</span>Board</button>
     </div>
@@ -130,7 +164,7 @@ function chat() {
   if (state.chat === 'ai') {
     body = `<div class="ai-note">✨ AI Friend chats go to the AI to get a reply. Family chats never do.</div>
       <div class="msgs">${AI_CHAT.map(m => m.from === 'ai'
-        ? `<div class="msg ai"><span class="av sm" style="--c:#5AA8F5">✨</span><div class="bub"><div class="who" style="--c:#2763A8">AI Friend</div>${esc(m.text)}</div></div>`
+        ? `<div class="msg ai"><span class="av sm" style="--c:#6FA8DC">✨</span><div class="bub"><div class="who" style="--c:#2763A8">AI Friend</div>${esc(m.text)}</div></div>`
         : bubble({ ...m, t: '' })).join('')}</div>`;
   } else {
     const list = MESSAGES.filter(m => m.vis === state.chat && canSee(m));
@@ -216,13 +250,13 @@ function board() {
 
 function play() {
   if (state.game === 'ttt') return ttt();
-  if (state.game === 'color') return colorDuo();
+  if (state.game === 'doodle') return doodle.view();
   return `<div class="pad stack" style="padding-top:8px">
     <div class="games">
-      <button class="game" data-game="color" style="background:linear-gradient(135deg,#FF8B6A,#FF6B9A)"><span class="ic">🎨</span><span><b>Color Duo</b><br><small>Colour a picture together, live</small></span></button>
-      <button class="game" data-game="ttt" style="background:linear-gradient(135deg,#5AA8F5,#7C6CF2)"><span class="ic">⭕</span><span><b>Tic-tac-toe</b><br><small>Play Anya · she's online</small></span></button>
-      <button class="game" data-soon style="background:linear-gradient(135deg,#22B39B,#7BD389)"><span class="ic">🃏</span><span><b>Memory match</b><br><small>2–4 players</small></span></button>
-      <button class="game" data-soon style="background:linear-gradient(135deg,#FFC23D,#FF9A3D)"><span class="ic">🧠</span><span><b>Family trivia</b><br><small>Daily duel</small></span></button>
+      <button class="game" data-game="doodle" style="background:linear-gradient(135deg,#D94F5C,#8C6BB1)"><span class="ic">✏️</span><span><b>Doodle & Guess</b><br><small>AI picks a word, you draw, everyone guesses</small></span></button>
+      <button class="game" data-game="ttt" style="background:linear-gradient(135deg,#4C7FB8,#6B5FB0)"><span class="ic">⭕</span><span><b>Tic-tac-toe</b><br><small>Play Anya · she's online</small></span></button>
+      <button class="game" data-soon style="background:linear-gradient(135deg,#2F8F7A,#5FB39A)"><span class="ic">🃏</span><span><b>Memory match</b><br><small>2–4 players</small></span></button>
+      <button class="game" data-soon style="background:linear-gradient(135deg,#E9A93C,#D9785A)"><span class="ic">🧠</span><span><b>Family trivia</b><br><small>Daily duel</small></span></button>
     </div>
     <div class="card"><h3 style="font-size:17px">🏆 This week</h3>
       <div class="today-item"><span class="when">🥇</span><span class="what">Anya · 7 wins</span></div>
@@ -244,18 +278,6 @@ function tttWinner(b) {
   for (const [a, c, d] of [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]]) if (b[a] && b[a] === b[c] && b[a] === b[d]) return b[a];
   return b.every(Boolean) ? 'tie' : '';
 }
-const PALETTE = ['#FF6B57', '#FF9A3D', '#FFC23D', '#9BD34F', '#22B39B', '#5AA8F5', '#7C6CF2', '#C65BCF', '#FF7AB6', '#8E5A36', '#FFFFFF', '#3A2846'];
-function colorDuo() {
-  const pg = ART_PAGES[state.page];
-  return `<div class="pad" style="padding-top:8px"><button class="link" data-game="">‹ Games</button>
-    <div class="card colorpage" style="margin-top:10px">
-      <div class="seg" style="margin-bottom:12px">${Object.entries(ART_PAGES).map(([k, p]) => `<button data-page="${k}" class="${state.page === k ? 'on' : ''}">${p.name}</button>`).join('')}</div>
-      <svg viewBox="0 0 300 300" id="art" stroke="#3A2846" stroke-width="2.2" stroke-linejoin="round" fill="white">${pg.svg}</svg>
-      <div class="palette">${PALETTE.map(c => `<button data-col="${c}" class="${state.color === c ? 'on' : ''}" style="background:${c}"></button>`).join('')}</div>
-      <p class="muted small" style="text-align:center;margin:0">🐰 Anya is colouring with you. Every colour shows on both screens.</p>
-    </div></div>`;
-}
-
 function nest() {
   return `<div class="pad stack" style="padding-top:8px">
     <div class="card" style="text-align:center">${LOGO.replace('class="logo"', 'style="width:72px;height:72px"')}<h2>${NEST}</h2><p class="muted small" style="margin:4px 0 0">Created by Mom · 4 of 4 members</p></div>
@@ -389,28 +411,24 @@ function render() {
     <nav class="nav">${TABS.map(([k, i, l]) => `<button data-tab="${k}" class="${state.tab === k ? 'on' : ''}"><span class="ic">${i}</span>${l}</button>`).join('')}</nav>
   </div>`;
   if (state.tab === 'chat') { const m = document.querySelector('.msgs'); if (m) scrollTo(0, document.body.scrollHeight); }
-  if (state.tab === 'play' && state.game === 'color') paintArt();
+  if (state.tab === 'play' && state.game === 'doodle') doodle.mount();
 }
-function paintArt() {
-  const key = state.page;
-  document.querySelectorAll('#art [data-r]').forEach(el => { el.setAttribute('fill', state.fills[key]?.[el.dataset.r] || 'white'); });
-}
-
 document.addEventListener('click', e => {
-  const t = e.target.closest('button, [data-r]'); if (!t) return;
+  const t = e.target.closest('button'); if (!t) return;
   const d = t.dataset;
+  if (doodle.click(t)) return;
   if (d.go === 'enter') { state.screen = 'app'; state.tab = 'home'; render(); toast('Welcome to The Sunny Nest 🪺'); return; }
   if (d.go === 'welcome') { state.screen = 'welcome'; render(); scrollTo(0, 0); return; }
   if (t.id === 'meBtn') { $('#menu').classList.toggle('hidden'); return; }
-  if (d.me) { state.me = d.me; state.chat = 'family'; state.jfilter = 'all'; render(); toast(`Now viewing as ${who(d.me).name} (${who(d.me).role === 'kid' ? 'Kid' : 'Parent'})`); return; }
-  if (d.tab != null && d.tab !== '') { state.tab = d.tab; if (d.tab !== 'play') state.game = null; render(); scrollTo(0, 0); return; }
+  if (d.me) { doodle.reset(); state.me = d.me; state.chat = 'family'; state.jfilter = 'all'; render(); toast(`Now viewing as ${who(d.me).name} (${who(d.me).role === 'kid' ? 'Kid' : 'Parent'})`); return; }
+  if (d.tab != null && d.tab !== '') { doodle.reset(); state.tab = d.tab; if (d.tab !== 'play') state.game = null; render(); scrollTo(0, 0); return; }
   if (d.chat) { state.chat = d.chat; render(); return; }
   if (d.jf) { state.jfilter = d.jf; render(); return; }
   if (d.sum) { state.jsum = d.sum; render(); return; }
   if (d.call) { openCall(d.call); return; }
   if (d.new) { openSheet(d.new); return; }
   if (d.react) { const ids = ANNOUNCE.reacts[d.react]; const i = ids.indexOf(state.me); i < 0 ? ids.push(state.me) : ids.splice(i, 1); render(); return; }
-  if ('game' in d) { state.game = d.game || null; render(); scrollTo(0, 0); return; }
+  if ('game' in d) { doodle.reset(); state.game = d.game || null; render(); scrollTo(0, 0); return; }
   if ('soon' in d) { toast('Coming in the full app ✨'); return; }
   if (d.cell != null) {
     const i = +d.cell; if (state.ttt[i] || tttWinner(state.ttt)) return;
@@ -419,12 +437,10 @@ document.addEventListener('click', e => {
     return;
   }
   if ('reset' in d) { state.ttt = Array(9).fill(''); render(); return; }
-  if (d.page) { state.page = d.page; render(); return; }
-  if (d.col) { state.color = d.col; document.querySelectorAll('[data-col]').forEach(b => b.classList.toggle('on', b === t)); return; }
-  if (d.r) { (state.fills[state.page] ||= {})[d.r] = state.color; t.setAttribute('fill', state.color); return; }
 });
 document.addEventListener('change', e => { if (e.target.name === 'st') { state.store = e.target.value; toast('Storage choice saved'); } });
 document.addEventListener('submit', e => {
+  if (e.target.id === 'dgGuess') { e.preventDefault(); doodle.submit(e.target); return; }
   if (e.target.id !== 'send') return; e.preventDefault();
   const v = $('#msgIn').value.trim(); if (!v) return;
   if (state.chat === 'ai') { AI_CHAT.push({ from: state.me, text: v }, { from: 'ai', text: 'I hear you 💛 Tell me more, or tap 📒 to turn this into a journal entry.' }); }
@@ -433,4 +449,5 @@ document.addEventListener('submit', e => {
 });
 document.addEventListener('pointerdown', e => { const m = $('#menu'); if (m && !m.classList.contains('hidden') && !e.target.closest('#menu, #meBtn')) m.classList.add('hidden'); });
 
+const doodle = createDoodle({ FAMILY, who, state, av, esc, toast, render });
 render();
