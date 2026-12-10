@@ -72,4 +72,5 @@ Deploy: connect this repo in the AWS Amplify console. `amplify.yml` builds the b
 - ✅ Look and feel, all screens (made-up demo family)
 - ✅ End-to-end encryption library + tests
 - ✅ Backend definition: sign-in, encrypted data model, storage, AI, invites, kids' sign-ins (type-checked, not yet deployed)
-- ⏳ Next: wire the screens to Amplify (sign-in, real chat, calls, journal, board), Google Drive and on-device storage, deploy
+- ✅ Service layer: every screen (chat, journal, board, announcements, reactions, AI Friend) now runs through real encryption, with a local stand-in backend that applies the same rules as AWS (`src/services`, tested in `tests/nest-flow.test.js`)
+- ⏳ Next: sign-in / create Nest / invite / kid pairing screens, encrypted call set-up, photo and video upload, Google Drive and on-device storage, deploy

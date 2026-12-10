@@ -1,0 +1,103 @@
+// Turns the encrypted Nest service into the simple lists the screens draw from.
+// Demo mode: a made-up family on the in-memory backend, so every message really is encrypted, filtered by the
+// "server" and decrypted on the device, just like the real app. Switching person switches device.
+import { createNestService } from '../services/nest-service.js';
+import { createMemoryCloud, memoryKeystore } from '../services/memory-transport.js';
+
+export const FAMILY = [], MESSAGES = [], ENTRIES = [], EVENTS = [], ANNOUNCE = { by: null, text: '', id: null, reacts: {} };
+const PALETTE = ['#D94F5C', '#6FA8DC', '#8C6BB1', '#E0A03A'];
+const REACTS = ['👍', '❤️', '😂'];
+let services = {}, svc = null, unsubs = [], onChange = () => {};
+
+const clear = a => { a.splice(0, a.length); return a; };
+const time = iso => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const dayLabel = iso => { const d = new Date(iso), t = new Date(); return d.toDateString() === t.toDateString() ? 'Today' : d.toLocaleDateString([], { weekday: 'short' }); };
+
+function toMessage(x) { return { id: x.id, from: x.author, vis: x.vis, t: x.data.t || time(x.createdAt), text: x.data.text, photo: x.data.photo }; }
+function toEntry(x) { return { id: x.id, by: x.author, vis: x.vis, when: x.data.when || dayLabel(x.createdAt), kind: x.rec?.kind || x.data.kind || 'text', ...x.data }; }
+function toEvent(x) {
+  const d = new Date(x.data.at);
+  return { id: x.id, vis: x.vis, d: d.getDate(), mon: d.toLocaleString('en', { month: 'short' }).toUpperCase(), title: x.data.title, sub: x.data.sub || '', dot: x.data.dot || '#2F8F7A', count: x.data.count, at: d };
+}
+
+async function reload() {
+  const n = svc.nest;
+  clear(FAMILY).push(...n.members.map((m, i) => ({ id: m.id, role: m.role, name: m.profile?.name || 'New member', face: m.profile?.face || '🐣', c: m.profile?.c || PALETTE[i % 4], age: m.profile?.age, on: !!m.profile?.on })));
+  clear(MESSAGES).push(...(await svc.list('Message')).map(toMessage));
+  clear(ENTRIES).push(...(await svc.list('Entry')).map(toEntry).reverse());
+  clear(EVENTS).push(...(await svc.list('Event')).map(toEvent).sort((a, b) => a.at - b.at));
+  const ann = (await svc.list('Announcement')).pop();
+  Object.assign(ANNOUNCE, { id: ann?.id || null, by: ann?.author || null, text: ann?.data.text || '', reacts: Object.fromEntries(REACTS.map(e => [e, []])) });
+  if (ann) for (const r of await svc.list('Reaction')) if (r.rec.targetId === ann.id) applyReaction(r);
+}
+function applyReaction(r) {
+  const list = ANNOUNCE.reacts[r.data.emoji]; if (!list) return;
+  const i = list.indexOf(r.author);
+  if (r.data.on && i < 0) list.push(r.author); else if (!r.data.on && i >= 0) list.splice(i, 1);
+}
+function live() {
+  unsubs.forEach(u => u()); unsubs = [];
+  unsubs.push(svc.subscribe('Message', x => { if (!MESSAGES.some(m => m.id === x.id)) { MESSAGES.push(toMessage(x)); onChange('chat'); } }));
+  unsubs.push(svc.subscribe('Entry', x => { if (!ENTRIES.some(e => e.id === x.id)) { ENTRIES.unshift(toEntry(x)); onChange('journal'); } }));
+  unsubs.push(svc.subscribe('Event', x => { if (!EVENTS.some(e => e.id === x.id)) { EVENTS.push(toEvent(x)); EVENTS.sort((a, b) => a.at - b.at); onChange('board'); } }));
+  unsubs.push(svc.subscribe('Announcement', x => { Object.assign(ANNOUNCE, { id: x.id, by: x.author, text: x.data.text, reacts: Object.fromEntries(REACTS.map(e => [e, []])) }); onChange('home'); }));
+  unsubs.push(svc.subscribe('Reaction', x => { if (x.rec.targetId === ANNOUNCE.id) { applyReaction(x); onChange('home'); } }));
+}
+
+export const store = {
+  get me() { return svc?.me?.id; },
+  get nestName() { return svc?.nest?.name; },
+  get service() { return svc; },
+  onChange(fn) { onChange = fn; },
+  personas: () => Object.keys(services),
+
+  // ---------- demo family ----------
+  async startDemo() {
+    const cloud = createMemoryCloud(), dev = who => createNestService({ transport: cloud.server(who), keystore: memoryKeystore() });
+    const mom = dev('mom::mom'), dad = dev('dad::dad');
+    await mom.createNest({ name: 'The Sunny Nest', profile: { name: 'Mom', face: '🦊', c: '#D94F5C', on: true } });
+    await dad.acceptInvite(await mom.createInvite('parent'));
+    const a = await mom.createKidLogin(), l = await mom.createKidLogin();
+    const anya = dev(a.kidId), leo = dev(l.kidId);
+    await anya.openNest(a.nestId); await leo.openNest(l.nestId); await mom.openNest(mom.nest.id);
+    for (const d of [dad, anya, leo]) await d.openNest(mom.nest.id);
+    await dad.setProfile({ name: 'Dad', face: '🐻', c: '#6FA8DC' });
+    await anya.setProfile({ name: 'Anya', face: '🐰', c: '#8C6BB1', age: 9, on: true });
+    await leo.setProfile({ name: 'Leo', face: '🐯', c: '#E0A03A', age: 6 });
+    const say = (d, vis, text, t, photo) => d.send('Message', { vis, channel: vis, data: { text, t, photo } });
+    await say(dad, 'family', 'Good morning Nest! ☀️ Who wants pancakes on Saturday?', '8:02 AM');
+    await say(anya, 'family', 'MEEEE 🥞🥞🥞', '8:05 AM'); await say(leo, 'family', '🥞🦖', '8:06 AM');
+    await say(mom, 'family', 'Look what Anya painted at school today!', '12:40 PM', '🎨');
+    await say(anya, 'family', 'It is a rainbow cat 🌈🐱', '12:43 PM');
+    await say(dad, 'parents', 'Anya\'s birthday gift arrived. Hiding it in the garage 🎁🤫', '1:15 PM');
+    await say(mom, 'parents', 'Perfect. Party planning tonight after bedtime?', '1:16 PM');
+    const entry = (d, vis, kind, data) => d.send('Entry', { vis, kind, data: { kind, ...data } });
+    await entry(dad, 'family', 'photo', { when: 'Sun', title: 'Sunday park day', note: 'First snow of the season! Snowman named Kevin.', thumb: '⛄', bg: 'linear-gradient(135deg,#DDEBFF,#F2E9FF)', mood: '😊' });
+    await entry(dad, 'parents', 'text', { when: 'Yesterday', title: 'Planning the summer trip', note: 'Banff or Halifax? Need to book by February.', mood: '🤔' });
+    await entry(leo, 'parents', 'video', { when: 'Yesterday', title: 'Dino dance', note: 'Leo\'s new dinosaur dance (for Mom & Dad only).', thumb: '🦖', bg: 'linear-gradient(135deg,#C9F2D0,#9BE3F2)', mood: '😂', len: '0:18' });
+    await entry(mom, 'me', 'voice', { when: 'Today', title: 'Evening thoughts', note: 'Long day at work. The kids made me laugh at dinner.', len: '1:24', mood: '😌' });
+    await entry(anya, 'family', 'photo', { when: 'Today', title: 'My rainbow cat', note: 'I used 7 colours. Ms. Patel said it was the best one!', thumb: '🐱', bg: 'linear-gradient(135deg,#FFD9A8,#FFB8C6)', mood: '🤩' });
+    const ev = (d, vis, at, title, sub, dot, count) => d.send('Event', { vis, data: { at, title, sub, dot, count } });
+    await ev(mom, 'family', '2026-12-12T10:00', 'Soccer practice', 'Anya · 10:00 AM', '#2F8F7A');
+    await ev(dad, 'family', '2026-12-14T09:00', 'Pancake Saturday 🥞', 'Everyone · 9:00 AM', '#F2B544');
+    await ev(mom, 'family', '2026-12-15T16:00', 'Dentist', 'Leo · 4:00 PM', '#6FA8DC');
+    await ev(dad, 'parents', '2026-12-18T20:30', 'Plan Anya\'s surprise party', 'Parents only · 8:30 PM', '#D94F5C');
+    await ev(mom, 'family', '2026-12-21T12:00', '🎂 Grandma\'s birthday', 'Every year · call her!', '#8C6BB1', 'in 11 days');
+    await ev(mom, 'family', '2026-12-25T08:00', '🎄 Christmas', 'Every year', '#2F8F7A', 'in 15 days');
+    const ann = await dad.send('Announcement', { vis: 'family', data: { text: 'Grandparents are visiting this weekend! Rooms tidy by Friday please 🧹😄' } });
+    for (const [d, emoji] of [[mom, '👍'], [anya, '👍'], [leo, '❤️']]) await d.send('Reaction', { vis: 'family', targetId: ann.id, data: { emoji, on: true } });
+    services = { [mom.me.id]: mom, [dad.me.id]: dad, [anya.me.id]: anya, [leo.me.id]: leo };
+    return this.use(mom.me.id);
+  },
+
+  // Switch whose device we're looking at (demo), or attach a real signed-in device (live).
+  async use(id) { svc = services[id]; await svc.refresh(); await reload(); live(); return svc; },
+  async attach(service) { services = { [service.me.id]: service }; svc = service; await reload(); live(); },
+
+  // ---------- writes (all encrypted by the service) ----------
+  sendMessage: (vis, text) => svc.send('Message', { vis, channel: vis, data: { text } }),
+  saveEntry: (vis, kind, data) => svc.send('Entry', { vis, kind, data: { kind, ...data } }),
+  saveEvent: (vis, data) => svc.send('Event', { vis, data }),
+  announce: text => svc.send('Announcement', { vis: 'family', data: { text } }),
+  react: (emoji, on) => ANNOUNCE.id && svc.send('Reaction', { vis: 'family', targetId: ANNOUNCE.id, data: { emoji, on } }),
+};

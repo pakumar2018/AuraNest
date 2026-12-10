@@ -30,7 +30,35 @@ async function addReader(nestId: string, who: string, asParent: boolean) {
   const parents = (nest.parents ?? []).filter((r): r is string => !!r);
   const { data, errors } = await db.models.Nest.update({ id: nestId, readers: [...readers, who], parents: asParent ? [...parents, who] : parents });
   if (errors?.length) fail(errors[0].message);
+  await shareHistory(nestId, who, asParent);
   return data!;
+}
+
+// Let a new member read the Nest's earlier shared records: Family ones (and Parents ones for a new parent).
+// The contents stay encrypted; this only lets the server send them the ciphertext.
+async function shareHistory(nestId: string, who: string, asParent: boolean) {
+  const lists = {
+    Member: (t?: string | null) => db.models.Member.listMemberByNestId({ nestId }, { nextToken: t }),
+    Message: (t?: string | null) => db.models.Message.listMessageByNestId({ nestId }, { nextToken: t }),
+    Entry: (t?: string | null) => db.models.Entry.listEntryByNestId({ nestId }, { nextToken: t }),
+    Event: (t?: string | null) => db.models.Event.listEventByNestId({ nestId }, { nextToken: t }),
+    Announcement: (t?: string | null) => db.models.Announcement.listAnnouncementByNestId({ nestId }, { nextToken: t }),
+    Reaction: (t?: string | null) => db.models.Reaction.listReactionByNestId({ nestId }, { nextToken: t }),
+    GameMove: (t?: string | null) => db.models.GameMove.listGameMoveByNestId({ nestId }, { nextToken: t }),
+  } as const;
+  for (const [model, list] of Object.entries(lists)) {
+    let token: string | null | undefined;
+    do {
+      const page: any = await list(token);
+      for (const r of page.data ?? []) {
+        const readers: string[] = (r.readers ?? []).filter(Boolean);
+        const share = model === 'Member' || r.vis === 'family' || (asParent && r.vis === 'parents');
+        if (!share || readers.includes(who)) continue;
+        await (db.models as any)[model].update({ id: r.id, readers: [...readers, who] });
+      }
+      token = page.nextToken;
+    } while (token);
+  }
 }
 
 export const handler: AppSyncResolverHandler<Record<string, any>, unknown> = async event => {

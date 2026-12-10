@@ -1,52 +1,17 @@
 // Aura Nest, look-and-feel preview. Everything here runs on made-up demo data in the browser:
 // no sign-in, no network, nothing saved. The real app wires these screens to Amplify (see amplify/).
 import { createDoodle } from './doodle.js';
+import { store, FAMILY, MESSAGES, ENTRIES, EVENTS, ANNOUNCE } from './data/store.js';
 
-// ---------- demo family ----------
-const FAMILY = [
-  { id: 'mom', name: 'Mom', role: 'parent', face: '🦊', c: '#D94F5C', on: true },
-  { id: 'dad', name: 'Dad', role: 'parent', face: '🐻', c: '#6FA8DC', on: false },
-  { id: 'anya', name: 'Anya', role: 'kid', age: 9, face: '🐰', c: '#8C6BB1', on: true },
-  { id: 'leo', name: 'Leo', role: 'kid', age: 6, face: '🐯', c: '#E0A03A', on: false },
-];
-const who = id => FAMILY.find(m => m.id === id);
-const NEST = 'The Sunny Nest';
-
+// ---------- family data: comes from the encrypted Nest service (see data/store.js) ----------
+const who = id => FAMILY.find(m => m.id === id) || { id, name: 'Someone', face: '🐣', c: '#999', role: 'kid' };
+const NEST_NAME = () => store.nestName || 'Our Nest';
 let savedSeason = 'auto'; try { savedSeason = localStorage.getItem('nest-season') || 'auto'; } catch {}
-const state = { season: savedSeason, me: 'mom', tab: 'home', chat: 'family', jfilter: 'all', jsum: 'week', screen: 'welcome', ttt: Array(9).fill(''), game: null, store: 'drive' };
+const state = { season: savedSeason, me: null, tab: 'home', chat: 'family', jfilter: 'all', jsum: 'week', screen: 'welcome', ttt: Array(9).fill(''), game: null, store: 'drive' };
 const isKid = () => who(state.me).role === 'kid';
 
-// vis: family | parents | me (me = only the author)
-let MESSAGES = [
-  { from: 'dad', vis: 'family', t: '8:02 AM', text: 'Good morning Nest! ☀️ Who wants pancakes on Saturday?' },
-  { from: 'anya', vis: 'family', t: '8:05 AM', text: 'MEEEE 🥞🥞🥞' },
-  { from: 'leo', vis: 'family', t: '8:06 AM', text: '🥞🦖' },
-  { from: 'mom', vis: 'family', t: '12:40 PM', text: 'Look what Anya painted at school today!', photo: '🎨' },
-  { from: 'anya', vis: 'family', t: '12:43 PM', text: 'It is a rainbow cat 🌈🐱' },
-  { from: 'dad', vis: 'parents', t: '1:15 PM', text: 'Anya\'s birthday gift arrived. Hiding it in the garage 🎁🤫' },
-  { from: 'mom', vis: 'parents', t: '1:16 PM', text: 'Perfect. Party planning tonight after bedtime?' },
-];
-const AI_CHAT = [
-  { from: 'ai', text: 'Hi Mom! 🌙 Long day? I\'m here if you want to talk it through.' },
-  { from: 'mom', text: 'Busy at work, but proud of Anya\'s painting today.' },
-  { from: 'ai', text: 'That\'s lovely 💛 Want me to save that as a journal moment? You could add the photo from the family chat.' },
-];
-let ENTRIES = [
-  { by: 'anya', kind: 'photo', vis: 'family', when: 'Today', title: 'My rainbow cat', note: 'I used 7 colours. Ms. Patel said it was the best one!', thumb: '🐱', bg: 'linear-gradient(135deg,#FFD9A8,#FFB8C6)', mood: '🤩' },
-  { by: 'mom', kind: 'voice', vis: 'me', when: 'Today', title: 'Evening thoughts', note: 'Long day at work. The kids made me laugh at dinner.', len: '1:24', mood: '😌' },
-  { by: 'leo', kind: 'video', vis: 'parents', when: 'Yesterday', title: 'Dino dance', note: 'Leo\'s new dinosaur dance (for Mom & Dad only).', thumb: '🦖', bg: 'linear-gradient(135deg,#C9F2D0,#9BE3F2)', mood: '😂', len: '0:18' },
-  { by: 'dad', kind: 'text', vis: 'parents', when: 'Yesterday', title: 'Planning the summer trip', note: 'Banff or Halifax? Need to book by February.', mood: '🤔' },
-  { by: 'dad', kind: 'photo', vis: 'family', when: 'Sun', title: 'Sunday park day', note: 'First snow of the season! Snowman named Kevin.', thumb: '⛄', bg: 'linear-gradient(135deg,#DDEBFF,#F2E9FF)', mood: '😊' },
-];
-const EVENTS = [
-  { d: 12, mon: 'DEC', title: 'Soccer practice', sub: 'Anya · 10:00 AM', vis: 'family', dot: '#2F8F7A' },
-  { d: 14, mon: 'DEC', title: 'Pancake Saturday 🥞', sub: 'Everyone · 9:00 AM', vis: 'family', dot: '#F2B544' },
-  { d: 15, mon: 'DEC', title: 'Dentist', sub: 'Leo · 4:00 PM', vis: 'family', dot: '#6FA8DC' },
-  { d: 18, mon: 'DEC', title: 'Plan Anya\'s surprise party', sub: 'Parents only · 8:30 PM', vis: 'parents', dot: '#D94F5C' },
-  { d: 21, mon: 'DEC', title: '🎂 Grandma\'s birthday', sub: 'Every year · call her!', vis: 'family', dot: '#8C6BB1', count: 'in 11 days' },
-  { d: 25, mon: 'DEC', title: '🎄 Christmas', sub: 'Every year', vis: 'family', dot: '#2F8F7A', count: 'in 15 days' },
-];
-const ANNOUNCE = { by: 'dad', text: 'Grandparents are visiting this weekend! Rooms tidy by Friday please 🧹😄', reacts: { '👍': ['mom', 'anya'], '❤️': ['leo'], '😂': [] } };
+const AI_CHAT = [{ from: 'ai', text: 'Hi! 🌙 I\'m your AI Friend. Only what you type here comes to me. Your family chats never do.' }];
+const parentNames = () => FAMILY.filter(m => m.role === 'parent').map(m => m.name).join(' & ') || 'parents';
 
 // ---------- helpers ----------
 const $ = s => document.querySelector(s);
@@ -172,11 +137,11 @@ function home() {
       <button class="tile" data-tab="play"><span class="ic" style="background:#FFF0C7">🎨</span>Play</button>
       <button class="tile" data-tab="board"><span class="ic" style="background:#E8F2FF">📅</span>Board</button>
     </div>
-    <div class="card announce"><span class="pin">📌</span>
+    ${ANNOUNCE.text ? `<div class="card announce"><span class="pin">📌</span>
       <span class="chip fam">📣 From ${who(ANNOUNCE.by).name}</span>
       <p>${esc(ANNOUNCE.text)}</p>
       <div class="reacts">${Object.entries(r).map(([e, ids]) => `<button data-react="${e}" class="${ids.includes(state.me) ? 'mine' : ''}">${e} ${ids.length || ''}</button>`).join('')}</div>
-    </div>
+    </div>` : ''}
     <div class="card">
       <div class="sec-title" style="margin-top:0"><h2>Coming up</h2><button class="link" data-tab="board">See all</button></div>
       ${today.map(e => `<div class="today-item"><span class="when">${e.mon} ${e.d}</span><span class="what">${esc(e.title)}<br><span class="muted small">${esc(e.sub)}</span></span></div>`).join('')}
@@ -198,7 +163,7 @@ function chat() {
         : bubble({ ...m, t: '' })).join('')}</div>`;
   } else {
     const list = MESSAGES.filter(m => m.vis === state.chat && canSee(m));
-    body = `<div class="lockbar">🔐 End-to-end encrypted. Only ${state.chat === 'parents' ? 'Mom & Dad' : 'your family'} can read these.</div>
+    body = `<div class="lockbar">🔐 End-to-end encrypted. Only ${state.chat === 'parents' ? esc(parentNames()) : 'your family'} can read these.</div>
       <div class="msgs">${list.map(bubble).join('')}</div>`;
   }
   return `<div class="pad" style="padding-top:6px"><div class="seg">${tabs.map(([k, l]) => `<button data-chat="${k}" class="${state.chat === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
@@ -250,7 +215,8 @@ function entryCard(e) {
   const p = who(e.by);
   const thumb = e.kind === 'voice' ? `<div class="thumb" style="background:#F6EEFA">🎙️</div>`
     : e.kind === 'text' ? `<div class="thumb" style="background:#FFF3D6">✏️</div>`
-    : `<div class="thumb" style="background:${e.bg}">${e.thumb}${e.kind === 'video' ? '<span style="position:absolute;font-size:20px">▶️</span>' : ''}</div>`;
+    : e.photo ? `<div class="thumb" style="background:#eee center/cover url('${e.photo}')"></div>`
+    : `<div class="thumb" style="background:${e.bg}">${e.thumb || '📷'}${e.kind === 'video' ? '<span style="position:absolute;font-size:20px">▶️</span>' : ''}</div>`;
   return `<div class="card entry" style="position:relative">${thumb}<div class="body">
     <div class="meta">${av(p, 'sm')} <b style="color:${p.c}">${p.id === state.me ? 'You' : p.name}</b> · ${e.when} · ${e.mood}</div>
     <h3>${esc(e.title)}</h3><p>${esc(e.note)}</p>
@@ -268,7 +234,7 @@ function board() {
   }
   for (let i = 1; i <= 3; i++) days.push(`<div class="d out">${i}</div>`);
   return `<div class="pad stack" style="padding-top:8px">
-    <div class="card announce"><span class="pin">📌</span><span class="chip fam">📣 Announcement · ${who(ANNOUNCE.by).name}</span><p>${esc(ANNOUNCE.text)}</p></div>
+    ${ANNOUNCE.text ? `<div class="card announce"><span class="pin">📌</span><span class="chip fam">📣 Announcement · ${esc(who(ANNOUNCE.by).name)}</span><p>${esc(ANNOUNCE.text)}</p></div>` : ''}
     <div class="card"><div class="sec-title" style="margin-top:0"><h2>December 2026</h2><span class="muted small">‹ ›</span></div>
       <div class="cal">${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(d => `<div class="dow">${d}</div>`).join('')}${days.join('')}</div></div>
     <div class="card"><h2 style="font-size:19px;margin-bottom:4px">Coming up</h2>
@@ -284,7 +250,7 @@ function play() {
   return `<div class="pad stack" style="padding-top:8px">
     <div class="games">
       <button class="game" data-game="doodle" style="background:linear-gradient(135deg,#D94F5C,#8C6BB1)"><span class="ic">✏️</span><span><b>Doodle & Guess</b><br><small>AI picks a word, you draw, everyone guesses</small></span></button>
-      <button class="game" data-game="ttt" style="background:linear-gradient(135deg,#4C7FB8,#6B5FB0)"><span class="ic">⭕</span><span><b>Tic-tac-toe</b><br><small>Play Anya · she's online</small></span></button>
+      <button class="game" data-game="ttt" style="background:linear-gradient(135deg,#4C7FB8,#6B5FB0)"><span class="ic">⭕</span><span><b>Tic-tac-toe</b><br><small>Play someone in your Nest</small></span></button>
       <button class="game" data-soon style="background:linear-gradient(135deg,#2F8F7A,#5FB39A)"><span class="ic">🃏</span><span><b>Memory match</b><br><small>2–4 players</small></span></button>
       <button class="game" data-soon style="background:linear-gradient(135deg,#E9A93C,#D9785A)"><span class="ic">🧠</span><span><b>Family trivia</b><br><small>Daily duel</small></span></button>
     </div>
@@ -297,9 +263,9 @@ function play() {
 }
 function ttt() {
   const win = tttWinner(state.ttt);
-  const msg = win ? (win === 'X' ? 'You win! 🎉' : win === 'O' ? 'Anya wins! 🐰' : 'It\'s a tie 🤝') : 'Your turn: you are ✖️';
+  const msg = win ? (win === 'X' ? 'You win! 🎉' : win === 'O' ? (FAMILY.find(m => m.id !== state.me)?.name || 'They') + ' wins!' : 'It\'s a tie 🤝') : 'Your turn: you are ✖️';
   return `<div class="pad" style="padding-top:8px"><button class="link" data-game="">‹ Games</button>
-    <div class="card" style="margin-top:10px;text-align:center"><div style="display:flex;justify-content:center;align-items:center;gap:10px">${av(who(state.me), 'sm')}<b>vs</b>${av(who('anya'), 'sm')}</div>
+    <div class="card" style="margin-top:10px;text-align:center"><div style="display:flex;justify-content:center;align-items:center;gap:10px">${av(who(state.me), 'sm')}<b>vs</b>${av(FAMILY.find(m => m.id !== state.me) || who(state.me), 'sm')}</div>
     <h2 style="margin-top:8px">${msg}</h2>
     <div class="ttt">${state.ttt.map((v, i) => `<button data-cell="${i}" class="${v.toLowerCase()}">${v === 'X' ? '✖' : v === 'O' ? '○' : ''}</button>`).join('')}</div>
     <button class="btn" data-reset>New game</button></div></div>`;
@@ -310,7 +276,7 @@ function tttWinner(b) {
 }
 function nest() {
   return `<div class="pad stack" style="padding-top:8px">
-    <div class="card" style="text-align:center">${LOGO.replace('class="logo"', 'style="width:72px;height:72px"')}<h2>${NEST}</h2><p class="muted small" style="margin:4px 0 0">Created by Mom · 4 of 4 members</p></div>
+    <div class="card" style="text-align:center">${LOGO.replace('class="logo"', 'style="width:72px;height:72px"')}<h2>${NEST_NAME()}</h2><p class="muted small" style="margin:4px 0 0">${FAMILY.length} of 4 members</p></div>
     <div class="card"><h3 style="font-size:17px;margin-bottom:4px">Members</h3>
       ${FAMILY.map(m => `<div class="mem">${av(m)}<span class="nm">${m.name}${m.age ? ` <span class="muted small">(${m.age})</span>` : ''}</span><span class="chip ${m.role === 'parent' ? 'par' : 'fam'}">${m.role === 'parent' ? 'Parent' : 'Kid'}</span></div>`).join('')}
       ${isKid() ? '' : '<button class="btn block" style="margin-top:10px" data-soon>＋ Invite (Nest is full at 4)</button>'}
@@ -320,7 +286,7 @@ function nest() {
         .map(([k, i, t, s]) => `<label><input type="radio" name="st" value="${k}" ${state.store === k ? 'checked' : ''}><span class="ic">${i}</span><span><b>${t}</b><br><span class="muted small">${s}</span></span></label>`).join('')}
       </div><p class="muted small" style="margin:10px 0 0">Everything is encrypted on your device <b>before</b> it's saved, wherever you pick.</p></div>`}
     <div class="card"><h3 style="font-size:17px;margin-bottom:4px">Season look</h3><p class="muted small" style="margin:0 0 10px">Auto changes with the calendar. Everyone picks their own.</p>${seasonPicker()}</div>
-    <div class="card"><h3 style="font-size:17px">🔐 Safety code</h3><p class="muted small" style="margin:4px 0 10px">Compare this with ${isKid() ? 'Mom' : 'Dad'} in person. If it matches, nobody is listening in.</p>
+    <div class="card"><h3 style="font-size:17px">🔐 Safety code</h3><p class="muted small" style="margin:4px 0 10px">Compare this with ${esc(FAMILY.find(m => m.id !== state.me && m.role === 'parent')?.name || 'a parent')} in person. If it matches, nobody is listening in.</p>
       <div class="safety">48213 90571 33628<br>17045 66219 80134</div></div>
     ${isKid() ? '' : `<div class="card"><h3 style="font-size:17px">Kid rules</h3>
       <div class="mem"><span class="nm" style="font-size:15px">Kids see Family posts only</span><span class="chip fam">On</span></div>
@@ -402,31 +368,72 @@ function dragPip(pip, onTap) {
 function openSheet(kind) {
   const titles = { text: '✏️ Write', photo: '📷 Photo moment', voice: '🎙️ Voice note', video: '🎬 Short video', event: '📅 Event or reminder', announce: '📣 Announcement' };
   const opts = isKid() ? ['family', 'parents'] : ['family', 'parents', 'me'];
-  const desc = { family: 'Everyone in the Nest, kids too', parents: 'Only Mom & Dad', me: 'Only you. Not even family.' };
+  const desc = { family: 'Everyone in the Nest, kids too', parents: 'Only ' + parentNames(), me: 'Only you. Not even family.' };
   const wrap = document.createElement('div'); wrap.className = 'sheet-wrap';
-  const media = kind === 'photo' ? '<div class="card" style="height:150px;display:grid;place-items:center;font-size:44px;background:linear-gradient(135deg,#FFD9A8,#FFB8C6)">📷<span class="small" style="font-weight:700">Tap to take or pick a photo</span></div>'
+  const media = kind === 'photo' ? '<label class="card" id="shPick" style="height:170px;display:grid;place-items:center;font-size:44px;background:linear-gradient(135deg,#FFD9A8,#FFB8C6);cursor:pointer;overflow:hidden;padding:0">📷<span class="small" style="font-weight:700">Tap to take or pick a photo</span><input id="shPhoto" type="file" accept="image/*" hidden></label>'
     : kind === 'video' ? '<div class="card" style="height:150px;display:grid;place-items:center;font-size:44px;background:linear-gradient(135deg,#C9F2D0,#9BE3F2)">🎬<span class="small" style="font-weight:700">Record up to 60 seconds</span></div>'
     : kind === 'voice' ? '<div class="card" style="text-align:center"><button class="circle go" style="width:76px;height:76px;font-size:32px;margin:0 auto">🎙️</button><p class="muted small" style="margin:8px 0 0">Tap and talk. Words appear as text too.</p></div>' : '';
   const isEvent = kind === 'event', isAnn = kind === 'announce';
   wrap.innerHTML = `<div class="sheet"><h2>${titles[kind]}</h2>${media}
-    ${isEvent ? `<input class="card" style="width:100%;margin-top:10px" placeholder="What? e.g. Soccer practice"><div style="display:flex;gap:8px;margin-top:10px"><input class="card" type="date" value="2026-12-12" style="flex:1"><input class="card" type="time" value="10:00" style="flex:1"></div>
-      <div class="seg" style="margin-top:10px"><button class="on">Once</button><button>Weekly</button><button>Monthly</button><button>🎂 Yearly</button></div>`
-      : `<textarea placeholder="${isAnn ? 'Tell the whole family…' : isKid() ? 'What happened today? 🌈' : 'What do you want to remember?'}" style="margin-top:10px"></textarea>`}
+    ${isEvent ? `<input id="shTitle" class="card" style="width:100%;margin-top:10px" placeholder="What? e.g. Soccer practice" maxlength="80"><div style="display:flex;gap:8px;margin-top:10px"><input id="shDate" class="card" type="date" value="${new Date().toISOString().slice(0, 10)}" style="flex:1"><input id="shTime" class="card" type="time" value="10:00" style="flex:1"></div>
+      <div class="seg" id="shRepeat" style="margin-top:10px">${['Once', 'Weekly', 'Monthly', '🎂 Yearly'].map((r, i) => `<button type="button" data-rep="${i}" class="${i ? '' : 'on'}">${r}</button>`).join('')}</div>`
+      : `<textarea id="shText" maxlength="4000" placeholder="${isAnn ? 'Tell the whole family…' : isKid() ? 'What happened today? 🌈' : 'What do you want to remember?'}" style="margin-top:10px"></textarea>`}
     ${isEvent || isAnn ? '' : `<div class="moods">${['😊', '🤩', '😌', '😐', '😔', '😤'].map((m, i) => `<button data-mood class="${i === 0 ? 'on' : ''}">${m}</button>`).join('')}</div>`}
-    ${isAnn ? '' : `<div class="vis">${opts.map((v, i) => `<label><input type="radio" name="vis" ${i === 0 ? 'checked' : ''}><span>${VIS[v][1]}<small>${desc[v]}</small></span></label>`).join('')}</div>`}
-    ${isKid() && !isEvent ? '<p class="muted small">⭐ Mom & Dad can always see your journal.</p>' : ''}
+    ${isAnn ? '' : `<div class="vis">${opts.map((v, i) => `<label><input type="radio" name="vis" value="${v}" ${i === 0 ? 'checked' : ''}><span>${VIS[v][1]}<small>${desc[v]}</small></span></label>`).join('')}</div>`}
+    ${isKid() && !isEvent ? '<p class="muted small">⭐ Your parents can always see your journal.</p>' : ''}
     <div style="display:flex;gap:10px;margin-top:6px"><button class="btn" style="flex:1" data-close>Cancel</button><button class="btn primary" style="flex:2" data-save>🔐 Save</button></div></div>`;
   wrap.addEventListener('click', e => {
     if (e.target === wrap || e.target.closest('[data-close]')) wrap.remove();
     const md = e.target.closest('[data-mood]'); if (md) { wrap.querySelectorAll('[data-mood]').forEach(b => b.classList.remove('on')); md.classList.add('on'); }
-    if (e.target.closest('[data-save]')) { wrap.remove(); toast('Encrypted on your device and saved 🔐'); }
+    const rp = e.target.closest('[data-rep]'); if (rp) wrap.querySelectorAll('[data-rep]').forEach(b => b.classList.toggle('on', b === rp));
+    if (e.target.closest('[data-save]')) save();
   });
+  let photo = null;
+  wrap.querySelector('#shPhoto')?.addEventListener('change', async ev => {
+    const f = ev.target.files[0]; if (!f) return;
+    photo = await shrinkPhoto(f, 720);
+    const pick = wrap.querySelector('#shPick'); pick.innerHTML = `<img src="${photo}" alt="" style="width:100%;height:100%;object-fit:cover">`;
+  });
+  async function save() {
+    const vis = wrap.querySelector('input[name=vis]:checked')?.value || 'family';
+    const text = wrap.querySelector('#shText')?.value.trim() || '';
+    try {
+      if (isAnn) { if (!text) return toast('Write something first'); await store.announce(text); }
+      else if (isEvent) {
+        const title = wrap.querySelector('#shTitle').value.trim(); if (!title) return toast('Give it a name');
+        const at = `${wrap.querySelector('#shDate').value}T${wrap.querySelector('#shTime').value}`;
+        const rep = ['', 'Every week', 'Every month', 'Every year'][+(wrap.querySelector('[data-rep].on')?.dataset.rep || 0)];
+        const when = new Date(at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+        await store.saveEvent(vis, { at, title, repeat: rep, sub: [rep, when].filter(Boolean).join(' · '), dot: '#2F8F7A' });
+      } else {
+        if (!text && !photo) return toast('Add a few words or a photo');
+        const [first, ...rest] = text.split('\n');
+        const mood = wrap.querySelector('[data-mood].on')?.textContent || '😊';
+        await store.saveEntry(vis, kind, { title: first.slice(0, 80) || titles[kind].slice(2), note: rest.join('\n').trim() || (first.length > 80 ? first : ''), mood, photo, thumb: kind === 'photo' ? '📷' : kind === 'video' ? '🎬' : undefined, bg: 'linear-gradient(135deg,#FFD9A8,#FFB8C6)' });
+      }
+      wrap.remove(); toast('Encrypted on your device and saved 🔐');
+    } catch (err) { toast(err.message); }
+  }
   document.body.append(wrap);
+}
+
+// Photos are made smaller on the device before they're encrypted, to save space and data.
+function shrinkPhoto(file, max) {
+  return new Promise((res, rej) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', 0.8));
+    };
+    img.onerror = () => rej(new Error('That photo could not be opened'));
+    img.src = url;
+  });
 }
 
 // ---------- shell ----------
 const TABS = [['home', '🏡', 'Home'], ['chat', '💬', 'Chat'], ['calls', '📞', 'Calls'], ['journal', '📒', 'Journal'], ['board', '📅', 'Board'], ['play', '🎨', 'Play']];
-const TITLES = { home: NEST, chat: 'Chat', calls: 'Calls', journal: 'Journal', board: 'Family Board', play: 'Play', nest: 'My Nest' };
+const TITLES = { get home() { return NEST_NAME(); }, chat: 'Chat', calls: 'Calls', journal: 'Journal', board: 'Family Board', play: 'Play', nest: 'My Nest' };
 function render() {
   document.body.dataset.season = season();
   document.body.classList.toggle('kid', state.screen !== 'welcome' && isKid());
@@ -436,8 +443,8 @@ function render() {
   $('#app').innerHTML = `<div class="shell">
     <header class="top"><div class="brand">${LOGO}<div style="min-width:0"><h1>${TITLES[state.tab]}</h1><span class="e2e">🔐 Private · end-to-end encrypted</span></div></div>
       <button class="me-btn" id="meBtn">${av(me, 'sm')}${me.name} ▾</button></header>
-    <div id="menu" class="menu hidden"><div class="hd">Preview as</div>
-      ${FAMILY.map(m => `<button data-me="${m.id}" class="${m.id === state.me ? 'on' : ''}">${av(m, 'sm')}<span>${m.name}<small>${m.role === 'parent' ? 'Parent' : 'Kid · ' + m.age}</small></span></button>`).join('')}
+    <div id="menu" class="menu hidden">${store.personas().length > 1 ? `<div class="hd">Preview as</div>
+      ${FAMILY.map(m => `<button data-me="${m.id}" class="${m.id === state.me ? 'on' : ''}">${av(m, 'sm')}<span>${m.name}<small>${m.role === 'parent' ? 'Parent' : 'Kid · ' + m.age}</small></span></button>`).join('')}` : ''}
       <div class="hd" style="margin-top:6px">Season</div><div style="padding:0 4px 4px">${seasonPicker()}</div><div class="hd" style="margin-top:6px">Nest</div><button data-tab="nest">🪺 My Nest & privacy</button></div>
     <main>${view}</main>
     <nav class="nav">${TABS.map(([k, i, l]) => `<button data-tab="${k}" class="${state.tab === k ? 'on' : ''}"><span class="ic">${i}</span>${l}</button>`).join('')}</nav>
@@ -449,18 +456,23 @@ document.addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
   const d = t.dataset;
   if (doodle.click(t)) return;
-  if (d.go === 'enter') { state.screen = 'app'; state.tab = 'home'; render(); toast('Welcome to The Sunny Nest 🪺'); return; }
+  if (d.go === 'enter') {
+    t.disabled = true; t.textContent = 'Opening your Nest… 🔐';
+    store.startDemo().then(() => { state.me = store.me; state.screen = 'app'; state.tab = 'home'; render(); toast(`Welcome to ${NEST_NAME()} 🪺`); })
+      .catch(err => { t.disabled = false; t.textContent = 'Try again'; toast(err.message); });
+    return;
+  }
   if (d.go === 'welcome') { state.screen = 'welcome'; render(); scrollTo(0, 0); return; }
   if (t.id === 'meBtn') { $('#menu').classList.toggle('hidden'); return; }
   if (d.season) { state.season = d.season; try { localStorage.setItem('nest-season', d.season); } catch {} const keep = !$('#menu')?.classList.contains('hidden'); render(); if (keep) $('#menu').classList.remove('hidden'); toast(d.season === 'auto' ? `Auto: it's ${season()} now` : `${SEASONS.find(x => x[0] === d.season)[1]} ${SEASONS.find(x => x[0] === d.season)[2]} look on`); return; }
-  if (d.me) { doodle.reset(); state.me = d.me; state.chat = 'family'; state.jfilter = 'all'; render(); toast(`Now viewing as ${who(d.me).name} (${who(d.me).role === 'kid' ? 'Kid' : 'Parent'})`); return; }
+  if (d.me) { doodle.reset(); store.use(d.me).then(() => { state.me = d.me; state.chat = 'family'; state.jfilter = 'all'; render(); toast(`Now viewing as ${who(d.me).name} (${who(d.me).role === 'kid' ? 'Kid' : 'Parent'})`); }); return; }
   if (d.tab != null && d.tab !== '') { doodle.reset(); state.tab = d.tab; if (d.tab !== 'play') state.game = null; render(); scrollTo(0, 0); return; }
   if (d.chat) { state.chat = d.chat; render(); return; }
   if (d.jf) { state.jfilter = d.jf; render(); return; }
   if (d.sum) { state.jsum = d.sum; render(); return; }
   if (d.call) { openCall(d.call); return; }
   if (d.new) { openSheet(d.new); return; }
-  if (d.react) { const ids = ANNOUNCE.reacts[d.react]; const i = ids.indexOf(state.me); i < 0 ? ids.push(state.me) : ids.splice(i, 1); render(); return; }
+  if (d.react) { store.react(d.react, !ANNOUNCE.reacts[d.react].includes(state.me)); return; }
   if ('game' in d) { doodle.reset(); state.game = d.game || null; render(); scrollTo(0, 0); return; }
   if ('soon' in d) { toast('Coming in the full app ✨'); return; }
   if (d.cell != null) {
@@ -476,11 +488,19 @@ document.addEventListener('submit', e => {
   if (e.target.id === 'dgGuess') { e.preventDefault(); doodle.submit(e.target); return; }
   if (e.target.id !== 'send') return; e.preventDefault();
   const v = $('#msgIn').value.trim(); if (!v) return;
-  if (state.chat === 'ai') { AI_CHAT.push({ from: state.me, text: v }, { from: 'ai', text: 'I hear you 💛 Tell me more, or tap 📒 to turn this into a journal entry.' }); }
-  else MESSAGES.push({ from: state.me, vis: state.chat, t: 'now', text: v });
-  render();
+  $('#msgIn').value = '';
+  if (state.chat === 'ai') {
+    AI_CHAT.push({ from: state.me, text: v }); render();
+    store.service.askAi(isKid() ? 'kidFriend' : 'friend', v, who(state.me).age).then(t => { AI_CHAT.push({ from: 'ai', text: t }); render(); }).catch(() => toast('AI Friend is resting. Try again soon.'));
+  } else store.sendMessage(state.chat, v).catch(e => toast(e.message));
 });
 document.addEventListener('pointerdown', e => { const m = $('#menu'); if (m && !m.classList.contains('hidden') && !e.target.closest('#menu, #meBtn')) m.classList.add('hidden'); });
 
+store.onChange(() => {
+  if (state.screen !== 'app' || (state.tab === 'play' && state.game)) return;
+  const inp = $('#msgIn'), typed = inp?.value, focused = document.activeElement === inp;
+  render();
+  if (typed && $('#msgIn')) { $('#msgIn').value = typed; if (focused) $('#msgIn').focus(); }
+});
 const doodle = createDoodle({ FAMILY, who, state, av, esc, toast, render });
 render();

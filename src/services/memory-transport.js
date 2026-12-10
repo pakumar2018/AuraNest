@@ -1,0 +1,70 @@
+// An in-memory stand-in for the Amplify backend, for tests and offline development.
+// It applies the same rules as the real server: a record is returned only to its owner and its `readers`,
+// only the owner can change it, and acceptInvite / createKidLogin behave like functions/nest-admin.
+import { hashInviteCode } from './nest-service.js';
+
+const FAMILY_MODELS = ['Message', 'Entry', 'Event', 'Announcement', 'Reaction', 'GameMove', 'Signal', 'Member'];
+
+export function createMemoryCloud() {
+  const tables = {}, subs = [];
+  const t = m => (tables[m] ||= new Map());
+  const clone = x => JSON.parse(JSON.stringify(x));
+  const canRead = (r, who) => r.owner === who || (r.readers || []).includes(who);
+  let seq = 0, users = 0;
+
+  function server(who) {
+    const getNest = id => t('Nest').get(id) || (() => { throw new Error('Nest not found'); })();
+    // Same as nest-admin: add someone to a Nest, then let them read the Nest's earlier shared records.
+    function addReader(nestId, id, asParent) {
+      const n = getNest(nestId);
+      if (n.readers.includes(id)) return;
+      if (n.readers.length >= 4) throw new Error('This Nest is full (4 members)');
+      n.readers.push(id); if (asParent) n.parents.push(id);
+      for (const m of FAMILY_MODELS) for (const r of t(m).values()) {
+        if (r.nestId !== nestId) continue;
+        if (r.vis === 'family' || m === 'Member' || (asParent && r.vis === 'parents')) if (!r.readers.includes(id)) r.readers.push(id);
+      }
+    }
+    return {
+      me: () => who,
+      async create(model, rec) {
+        const r = { ...clone(rec), id: rec.id || `${model}-${++seq}`, owner: who, createdAt: new Date(Date.now() + seq).toISOString() };
+        if (t(model).has(r.id)) throw new Error('Already exists');
+        t(model).set(r.id, r); seq++;
+        for (const s of subs) if (s.model === model && s.nestId === r.nestId && canRead(r, s.who)) setTimeout(() => s.cb(clone(r)));
+        return clone(r);
+      },
+      async update(model, rec) {
+        const r = t(model).get(rec.id);
+        if (!r || r.owner !== who) throw new Error('Not allowed');
+        Object.assign(r, clone(rec)); return clone(r);
+      },
+      async get(model, id) { const r = t(model).get(id); return r && canRead(r, who) ? clone(r) : null; },
+      async list(model, nestId) { return [...t(model).values()].filter(r => r.nestId === nestId && canRead(r, who)).map(clone); },
+      async listMine(model) { return [...t(model).values()].filter(r => canRead(r, who)).map(clone); },
+      subscribe(model, nestId, cb) { const s = { model, nestId, cb, who }; subs.push(s); return () => subs.splice(subs.indexOf(s), 1); },
+      async call(name, args) {
+        if (name === 'acceptInvite') {
+          const hash = await hashInviteCode(args.code);
+          const inv = [...t('Invite').values()].find(i => i.codeHash === hash && !i.usedBy);
+          if (!inv) throw new Error('That invite code is not valid');
+          if (new Date(inv.expiresAt) < new Date()) throw new Error('That invite has expired. Ask for a new one.');
+          addReader(inv.nestId, who, inv.role === 'parent'); inv.usedBy = who;
+          return { nestId: inv.nestId, role: inv.role };
+        }
+        if (name === 'createKidLogin') {
+          const n = getNest(args.nestId);
+          if (!n.parents.includes(who)) throw new Error('Only a parent in this Nest can add a kid');
+          const kid = `kid-${++users}::kid-${users}`;
+          addReader(n.id, kid, false);
+          return { nestId: n.id, kidId: kid, login: { email: `${kid}@kids.aura-nest.invalid`, password: 'local-only' } };
+        }
+        if (name === 'askAi') return args.mode === 'kidFriend' ? 'That sounds fun! 🌟 Want to draw it or tell Mom and Dad about it?' : 'I hear you 💛 Want me to turn that into a journal entry? Tap 📒 and it stays private to you.';
+        throw new Error('Unknown action ' + name);
+      },
+    };
+  }
+  return { server, tables };
+}
+
+export const memoryKeystore = () => { const m = new Map(); return { get: async k => m.get(k), set: async (k, v) => { m.set(k, v); } }; };
