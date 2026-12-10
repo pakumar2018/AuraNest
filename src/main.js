@@ -12,7 +12,8 @@ const FAMILY = [
 const who = id => FAMILY.find(m => m.id === id);
 const NEST = 'The Sunny Nest';
 
-const state = { me: 'mom', tab: 'home', chat: 'family', jfilter: 'all', jsum: 'week', screen: 'welcome', ttt: Array(9).fill(''), game: null, store: 'drive' };
+let savedSeason = 'auto'; try { savedSeason = localStorage.getItem('nest-season') || 'auto'; } catch {}
+const state = { season: savedSeason, me: 'mom', tab: 'home', chat: 'family', jfilter: 'all', jsum: 'week', screen: 'welcome', ttt: Array(9).fill(''), game: null, store: 'drive' };
 const isKid = () => who(state.me).role === 'kid';
 
 // vis: family | parents | me (me = only the author)
@@ -67,48 +68,77 @@ function toast(msg) {
 }
 
 const LOGO = `<svg class="logo" viewBox="0 0 64 64" aria-hidden="true">
-  <defs><linearGradient id="lgSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22305C"/><stop offset="1" stop-color="#4C5F98"/></linearGradient>
+  <defs><linearGradient id="lgSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:color-mix(in srgb, var(--night) 80%, black)"/><stop offset="1" style="stop-color:var(--night-2)"/></linearGradient>
   <radialGradient id="lgGlow" cx=".5" cy=".55" r=".5"><stop offset="0" stop-color="#FFD27A" stop-opacity=".7"/><stop offset="1" stop-color="#FFD27A" stop-opacity="0"/></radialGradient></defs>
   <rect x="1" y="1" width="62" height="62" rx="18" fill="url(#lgSky)"/>
-  <circle cx="50" cy="13" r="5" fill="#F5D27A"/><circle cx="52.5" cy="11.5" r="4.4" fill="#2A3966"/>
+  <circle cx="50" cy="13" r="5" fill="#F5D27A"/><circle cx="52.5" cy="11.5" r="4.4" style="fill:color-mix(in srgb, var(--night) 85%, black)"/>
   <circle cx="11" cy="12" r="1.2" fill="#fff"/><circle cx="19" cy="7" r=".9" fill="#fff"/><circle cx="40" cy="7" r="1" fill="#fff"/><circle cx="8" cy="24" r=".9" fill="#fff"/><circle cx="57" cy="26" r="1" fill="#fff"/>
   <circle cx="32" cy="34" r="22" fill="url(#lgGlow)"/>
   <circle cx="20.5" cy="35" r="8.5" fill="#8FC1EA"/><circle cx="43.5" cy="35" r="8.5" fill="#E06371"/>
   <circle cx="32" cy="30" r="10.5" fill="#F5C15A"/>
-  <path d="M21.6 28.5 Q22 17.5 32 17.2 Q42 17.5 42.4 28.5 Z" fill="#D94F5C"/><rect x="21.2" y="25.6" width="21.6" height="4" rx="2" fill="#FFFCF7"/>
+  <path d="M21.6 28.5 Q22 17.5 32 17.2 Q42 17.5 42.4 28.5 Z" style="fill:var(--hat)"/><rect x="21.2" y="25.6" width="21.6" height="4" rx="2" fill="#FFFCF7"/>
   <circle cx="32" cy="16.2" r="3.2" fill="#FFFCF7"/>
   <circle cx="28.3" cy="32" r="1.6" fill="#22304A"/><circle cx="35.7" cy="32" r="1.6" fill="#22304A"/><path d="M30.2 34.6 L32 37 L33.8 34.6 Z" fill="#E8833A"/>
   <circle cx="17.6" cy="34" r="1.4" fill="#22304A"/><circle cx="23" cy="34" r="1.4" fill="#22304A"/>
   <circle cx="41" cy="34" r="1.4" fill="#22304A"/><circle cx="46.4" cy="34" r="1.4" fill="#22304A"/>
   <path d="M8 40 Q32 36 56 40 Q54 57.5 32 58.5 Q10 57.5 8 40 Z" fill="#A8714A"/>
   <path d="M11 46 Q32 43 53 46 M14 52 Q32 50 50 52" stroke="#7E5134" stroke-width="2" fill="none" stroke-linecap="round"/>
-  <path d="M6.5 41 Q9 36 14 39 Q18 35 23 38.5 Q27.5 35.5 32 38.5 Q36.5 35.5 41 38.5 Q46 35 50 39 Q55 36 57.5 41 Q32 45.5 6.5 41 Z" fill="#F4F8FC"/>
+  <path d="M6.5 41 Q9 36 14 39 Q18 35 23 38.5 Q27.5 35.5 32 38.5 Q36.5 35.5 41 38.5 Q46 35 50 39 Q55 36 57.5 41 Q32 45.5 6.5 41 Z" style="fill:var(--cap)"/>
 </svg>`;
 
-// Gentle falling snow. Positions come from a fixed seed so the layout doesn't jump on every redraw.
+// ---------- seasons ----------
+// "auto" follows the calendar (northern hemisphere): Dec–Feb winter, Mar–May spring, Jun–Aug summer, Sep–Nov autumn.
+const SEASONS = [['auto', '🗓️', 'Auto'], ['winter', '❄️', 'Winter'], ['spring', '🌸', 'Spring'], ['summer', '☀️', 'Summer'], ['autumn', '🍂', 'Autumn']];
+const season = () => state.season !== 'auto' ? state.season : ['winter', 'winter', 'spring', 'spring', 'spring', 'summer', 'summer', 'summer', 'autumn', 'autumn', 'autumn', 'winter'][new Date().getMonth()];
+const WEATHER = { winter: '−6°C ❄️', spring: '14°C 🌷', summer: '27°C ☀️', autumn: '11°C 🍁' };
+
+// Gentle falling bits: snow in winter, petals in spring, bubbles in summer, leaves in autumn.
+// Positions come from a fixed seed so the layout doesn't jump on every redraw.
 function snow(n, seed = 7) {
   let x = seed; const r = () => (x = (x * 9301 + 49297) % 233280) / 233280;
+  const se = season(), kind = { winter: '', spring: 'petal', summer: 'bubble', autumn: 'leaf' }[se];
+  const cols = { spring: ['#F7B8CD', '#FBD3E0', '#FFFFFF'], autumn: ['#D9783A', '#C4553B', '#E1A23A', '#9A5878'] }[se];
+  if (se === 'summer') n = Math.round(n / 2);
   return `<div class="snow" aria-hidden="true">${Array.from({ length: n }, () =>
-    `<i style="left:${(r() * 100).toFixed(1)}%;--s:${(2 + r() * 4).toFixed(1)}px;--d:${(6 + r() * 8).toFixed(1)}s;--dl:-${(r() * 12).toFixed(1)}s;--x:${(r() * 40 - 20).toFixed(0)}px"></i>`).join('')}</div>`;
+    `<i class="${kind}" style="left:${(r() * 100).toFixed(1)}%;--s:${(2 + r() * 4).toFixed(1)}px;--d:${(6 + r() * 8).toFixed(1)}s;--dl:-${(r() * 12).toFixed(1)}s;--x:${(r() * 40 - 20).toFixed(0)}px${cols ? ';--pc:' + cols[Math.floor(r() * cols.length)] : ''}"></i>`).join('')}</div>`;
 }
-const SCENE = `<svg class="bg" viewBox="0 0 360 190" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-  <defs><linearGradient id="scSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1F2B52"/><stop offset="1" stop-color="#4C5F98"/></linearGradient>
+const SCENES = {
+  winter: { sky: ['#1F2B52', '#4C5F98'], night: true, back: '#C3D3EA', front: '#EEF4FB', tree: 'pine', treeC: '#1F4B4E', cap: '#F4F8FC', roof: '#5B3A29' },
+  spring: { sky: ['#7FC0EA', '#D3EEF8'], back: '#9FD08A', front: '#CBE9B6', tree: 'round', treeC: '#F4A9C2', cap: null, roof: '#B25D4A', flowers: ['#F7B8CD', '#FFFFFF', '#F5C15A'] },
+  summer: { sky: ['#3EA6DE', '#B5E3F6'], back: '#79C46F', front: '#A9DA7E', tree: 'round', treeC: '#3F9B55', cap: null, roof: '#B25D4A', flowers: ['#F5B22E', '#EE6650'] },
+  autumn: { sky: ['#5E3F66', '#E39A62'], night: true, dusk: true, back: '#C9A46A', front: '#E9CC97', tree: 'round', treeC: '#D9783A', cap: null, roof: '#6B3B2A', leaves: true },
+};
+function scene() {
+  const se = season(), c = SCENES[se];
+  const trees = c.tree === 'pine'
+    ? `<g fill="${c.treeC}"><path d="M36 128 l12 -34 l12 34 z"/><path d="M58 126 l9 -26 l9 26 z"/><path d="M146 124 l10 -28 l10 28 z"/></g>
+       <g fill="#F4F8FC"><path d="M43 102 l5 -8 l5 8 q-5 2 -10 0z"/><path d="M63 106 l4 -6 l4 6 q-4 2 -8 0z"/><path d="M151 104 l5 -8 l5 8 q-5 2 -10 0z"/></g>`
+    : `<g fill="#6B4A33"><rect x="46" y="104" width="5" height="24"/><rect x="66" y="110" width="4" height="18"/><rect x="154" y="104" width="4" height="22"/></g>
+       <g fill="${c.treeC}"><circle cx="48" cy="100" r="15"/><circle cx="68" cy="106" r="11"/><circle cx="156" cy="100" r="13"/></g>
+       <g fill="#fff" opacity=".35"><circle cx="43" cy="95" r="5"/><circle cx="151" cy="96" r="4"/></g>`;
+  const sky = c.night
+    ? `${c.dusk ? '<circle cx="300" cy="104" r="20" fill="#F5C15A" opacity=".9"/>' : '<circle cx="318" cy="34" r="26" fill="#F5D27A" opacity=".12"/><circle cx="318" cy="34" r="13" fill="#F5D27A"/><circle cx="324" cy="30" r="11" fill="#22305C"/>'}
+       <g fill="#fff" opacity=".8"><circle cx="40" cy="26" r="1.2"/><circle cx="120" cy="14" r="1"/><circle cx="200" cy="30" r="1.3"/><circle cx="260" cy="12" r="1"/><circle cx="160" cy="52" r=".9"/></g>`
+    : `<circle cx="318" cy="36" r="34" fill="#FFF3B0" opacity=".35"/><circle cx="318" cy="36" r="18" fill="#FFD95A"/>
+       <g fill="#fff" opacity=".9"><path d="M60 44 q8 -14 22 -6 q12 -8 20 4 q10 2 6 10 h-50 q-8 -4 2 -8z"/><path d="M190 30 q6 -10 16 -4 q9 -6 15 3 q8 2 4 8 h-38 q-6 -3 3 -7z"/></g>`;
+  const flowers = c.flowers ? `<g>${Array.from({ length: 16 }, (_, i) => `<circle cx="${12 + i * 22 + (i % 3) * 5}" cy="${166 + (i % 4) * 5}" r="2.4" fill="${c.flowers[i % c.flowers.length]}"/>`).join('')}</g>` : '';
+  const glow = c.night ? `<circle cx="268" cy="132" r="34" fill="url(#scWin)"/>` : '';
+  const capRoof = c.cap ? `<path d="M226 113 Q248 96 270 82 Q292 96 314 113 Q300 108 290 111 Q280 106 270 110 Q258 105 248 110 Q238 106 226 113 Z" fill="${c.cap}"/>` : '';
+  const smoke = se === 'winter' || se === 'autumn' ? '<path d="M290 74 q-8 -10 2 -18 q10 -8 2 -18" stroke="#fff" stroke-opacity=".45" stroke-width="4" fill="none" stroke-linecap="round"/>' : '';
+  return `<svg class="bg" viewBox="0 0 360 190" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <defs><linearGradient id="scSky-${se}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c.sky[0]}"/><stop offset="1" stop-color="${c.sky[1]}"/></linearGradient>
   <radialGradient id="scWin" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#FFD27A" stop-opacity=".85"/><stop offset="1" stop-color="#FFD27A" stop-opacity="0"/></radialGradient></defs>
-  <rect width="360" height="190" fill="url(#scSky)"/>
-  <circle cx="318" cy="34" r="26" fill="#F5D27A" opacity=".12"/><circle cx="318" cy="34" r="13" fill="#F5D27A"/><circle cx="324" cy="30" r="11" fill="#22305C"/>
-  <g fill="#fff" opacity=".8"><circle cx="40" cy="26" r="1.2"/><circle cx="120" cy="14" r="1"/><circle cx="200" cy="30" r="1.3"/><circle cx="260" cy="12" r="1"/><circle cx="160" cy="52" r=".9"/><circle cx="286" cy="64" r="1"/></g>
-  <path d="M0 132 Q70 104 150 124 T360 112 V190 H0 Z" fill="#C3D3EA"/>
-  <g fill="#1F4B4E"><path d="M36 128 l12 -34 l12 34 z"/><path d="M58 126 l9 -26 l9 26 z"/><path d="M146 124 l10 -28 l10 28 z"/></g>
-  <g fill="#F4F8FC"><path d="M43 102 l5 -8 l5 8 q-5 2 -10 0z"/><path d="M63 106 l4 -6 l4 6 q-4 2 -8 0z"/><path d="M151 104 l5 -8 l5 8 q-5 2 -10 0z"/></g>
-  <circle cx="268" cy="132" r="34" fill="url(#scWin)"/>
-  <path d="M282 92 v-14 h10 v20" fill="#5B3A29"/>
-  <path d="M290 74 q-8 -10 2 -18 q10 -8 2 -18" stroke="#fff" stroke-opacity=".45" stroke-width="4" fill="none" stroke-linecap="round"/>
+  <rect width="360" height="190" fill="url(#scSky-${se})"/>${sky}
+  <path d="M0 132 Q70 104 150 124 T360 112 V190 H0 Z" fill="${c.back}"/>${trees}${glow}
+  <path d="M282 92 v-14 h10 v20" fill="#5B3A29"/>${smoke}
   <rect x="236" y="110" width="68" height="44" rx="3" fill="#7A4B33"/>
-  <path d="M228 112 L270 84 L312 112 Z" fill="#5B3A29"/><path d="M226 113 Q248 96 270 82 Q292 96 314 113 Q300 108 290 111 Q280 106 270 110 Q258 105 248 110 Q238 106 226 113 Z" fill="#F4F8FC"/>
-  <rect x="248" y="122" width="18" height="16" rx="2" fill="#FFD27A"/><path d="M257 122 v16 M248 130 h18" stroke="#7A4B33" stroke-width="2"/>
+  <path d="M228 112 L270 84 L312 112 Z" fill="${c.roof}"/>${capRoof}
+  <rect x="248" y="122" width="18" height="16" rx="2" fill="${c.night ? '#FFD27A' : '#CFE9F7'}"/><path d="M257 122 v16 M248 130 h18" stroke="#7A4B33" stroke-width="2"/>
   <rect x="276" y="128" width="14" height="26" rx="2" fill="#4A2D20"/>
-  <path d="M0 160 Q90 138 190 156 T360 150 V190 H0 Z" fill="#EEF4FB"/>
+  <path d="M0 160 Q90 138 190 156 T360 150 V190 H0 Z" fill="${c.front}"/>${flowers}
 </svg>`;
+}
+const seasonPicker = () => `<div class="seasons">${SEASONS.map(([k, i, l]) => `<button data-season="${k}" class="${state.season === k ? 'on' : ''}"><span>${i}</span>${l}</button>`).join('')}</div>`;
 
 // ---------- screens ----------
 function welcome() {
@@ -133,7 +163,7 @@ function home() {
   const today = EVENTS.filter(canSee).slice(0, 3);
   const r = ANNOUNCE.reacts;
   return `${isKid() ? `<div class="kidbanner"><span class="star">⭐</span><span>Hi ${me.name}! You have 2 stars this week. Draw something today?</span></div>` : ''}
-  <div class="scene">${SCENE}${snow(22)}<div class="txt"><p>Wednesday, December 10 · −6°C ❄️</p><h2>Good evening, ${me.name} ${me.face}</h2></div></div>
+  <div class="scene">${scene()}${snow(22)}<div class="txt"><p>Wednesday, December 10 · ${WEATHER[season()]}</p><h2>Good evening, ${me.name} ${me.face}</h2></div></div>
   <div class="family-row">${FAMILY.map(m => `<div class="m">${av(m, '', true)}<span>${m.id === state.me ? 'You' : m.name}</span></div>`).join('')}</div>
   <div class="pad stack" style="margin-top:12px">
     <div class="tiles">
@@ -289,6 +319,7 @@ function nest() {
       ${[['drive', '🟢', 'My Google Drive', 'In an "Aura Nest" folder you own. Aura only sees files it made.'], ['cloud', '🔐', 'Aura Private Cloud', 'Private AWS storage, just for your Nest.'], ['device', '📱', 'This device only', 'Most private. Remember to back up.']]
         .map(([k, i, t, s]) => `<label><input type="radio" name="st" value="${k}" ${state.store === k ? 'checked' : ''}><span class="ic">${i}</span><span><b>${t}</b><br><span class="muted small">${s}</span></span></label>`).join('')}
       </div><p class="muted small" style="margin:10px 0 0">Everything is encrypted on your device <b>before</b> it's saved, wherever you pick.</p></div>`}
+    <div class="card"><h3 style="font-size:17px;margin-bottom:4px">Season look</h3><p class="muted small" style="margin:0 0 10px">Auto changes with the calendar. Everyone picks their own.</p>${seasonPicker()}</div>
     <div class="card"><h3 style="font-size:17px">🔐 Safety code</h3><p class="muted small" style="margin:4px 0 10px">Compare this with ${isKid() ? 'Mom' : 'Dad'} in person. If it matches, nobody is listening in.</p>
       <div class="safety">48213 90571 33628<br>17045 66219 80134</div></div>
     ${isKid() ? '' : `<div class="card"><h3 style="font-size:17px">Kid rules</h3>
@@ -397,6 +428,7 @@ function openSheet(kind) {
 const TABS = [['home', '🏡', 'Home'], ['chat', '💬', 'Chat'], ['calls', '📞', 'Calls'], ['journal', '📒', 'Journal'], ['board', '📅', 'Board'], ['play', '🎨', 'Play']];
 const TITLES = { home: NEST, chat: 'Chat', calls: 'Calls', journal: 'Journal', board: 'Family Board', play: 'Play', nest: 'My Nest' };
 function render() {
+  document.body.dataset.season = season();
   document.body.classList.toggle('kid', state.screen !== 'welcome' && isKid());
   if (state.screen === 'welcome') { $('#app').innerHTML = welcome(); return; }
   const me = who(state.me);
@@ -406,7 +438,7 @@ function render() {
       <button class="me-btn" id="meBtn">${av(me, 'sm')}${me.name} ▾</button></header>
     <div id="menu" class="menu hidden"><div class="hd">Preview as</div>
       ${FAMILY.map(m => `<button data-me="${m.id}" class="${m.id === state.me ? 'on' : ''}">${av(m, 'sm')}<span>${m.name}<small>${m.role === 'parent' ? 'Parent' : 'Kid · ' + m.age}</small></span></button>`).join('')}
-      <div class="hd" style="margin-top:6px">Nest</div><button data-tab="nest">🪺 My Nest & privacy</button></div>
+      <div class="hd" style="margin-top:6px">Season</div><div style="padding:0 4px 4px">${seasonPicker()}</div><div class="hd" style="margin-top:6px">Nest</div><button data-tab="nest">🪺 My Nest & privacy</button></div>
     <main>${view}</main>
     <nav class="nav">${TABS.map(([k, i, l]) => `<button data-tab="${k}" class="${state.tab === k ? 'on' : ''}"><span class="ic">${i}</span>${l}</button>`).join('')}</nav>
   </div>`;
@@ -420,6 +452,7 @@ document.addEventListener('click', e => {
   if (d.go === 'enter') { state.screen = 'app'; state.tab = 'home'; render(); toast('Welcome to The Sunny Nest 🪺'); return; }
   if (d.go === 'welcome') { state.screen = 'welcome'; render(); scrollTo(0, 0); return; }
   if (t.id === 'meBtn') { $('#menu').classList.toggle('hidden'); return; }
+  if (d.season) { state.season = d.season; try { localStorage.setItem('nest-season', d.season); } catch {} const keep = !$('#menu')?.classList.contains('hidden'); render(); if (keep) $('#menu').classList.remove('hidden'); toast(d.season === 'auto' ? `Auto: it's ${season()} now` : `${SEASONS.find(x => x[0] === d.season)[1]} ${SEASONS.find(x => x[0] === d.season)[2]} look on`); return; }
   if (d.me) { doodle.reset(); state.me = d.me; state.chat = 'family'; state.jfilter = 'all'; render(); toast(`Now viewing as ${who(d.me).name} (${who(d.me).role === 'kid' ? 'Kid' : 'Parent'})`); return; }
   if (d.tab != null && d.tab !== '') { doodle.reset(); state.tab = d.tab; if (d.tab !== 'play') state.game = null; render(); scrollTo(0, 0); return; }
   if (d.chat) { state.chat = d.chat; render(); return; }
