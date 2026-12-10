@@ -1,5 +1,7 @@
 # Aura Nest 🪺
 
+> *Every family has an aura. Aura Nest gives it a safe home.*
+
 **A cozy, private space for your family.** Parents and kids share a journal, a family calendar, chat, voice and video calls, and games, all end-to-end encrypted, with no ads and no tracking. Your family chooses where its data lives: your own Google Drive, this device, or a private AWS cloud.
 
 Built on **AWS Amplify Gen 2** for the AWS Builder Center *Amplify Your Ideas* hackathon (category: `#daily-life-enhancement`).

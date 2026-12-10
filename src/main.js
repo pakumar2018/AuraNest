@@ -110,7 +110,7 @@ function welcome() {
   return `<div class="welcome">${snow(40, 3)}
     <div class="hero">${LOGO.replace('class="logo"', 'style="width:150px;height:150px;filter:drop-shadow(0 10px 24px #0006)"')}</div>
     <h1>Aura Nest</h1>
-    <p class="tag">Your family's cozy, private space.<br>Just you and your people.</p>
+    <p class="tag">Every family has an aura.<br>Aura Nest gives it a safe home.</p>
     <div class="promise">
       <div>🔐 <span>End-to-end encrypted. Even we can't read it.</span></div>
       <div>🚫 No ads. No tracking. Ever.</div>
