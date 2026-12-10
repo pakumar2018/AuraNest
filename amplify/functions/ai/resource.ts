@@ -5,6 +5,8 @@ import { defineFunction } from '@aws-amplify/backend';
 export const ai = defineFunction({
   name: 'ai',
   entry: './handler.ts',
-  timeoutSeconds: 30,
-  environment: { BEDROCK_MODEL_ID: process.env.BEDROCK_MODEL_ID ?? 'amazon.nova-lite-v1:0' },
+  timeoutSeconds: 20,
+  environment: { BEDROCK_MODEL_ID: process.env.BEDROCK_MODEL_ID ?? 'amazon.nova-lite-v1:0', AI_DAILY_LIMIT: '40' },
+  // Small and short-lived: keeps Lambda inside the free allowance.
+  memoryMB: 256,
 });

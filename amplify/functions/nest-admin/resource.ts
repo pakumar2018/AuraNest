@@ -5,4 +5,5 @@ export const nestAdmin = defineFunction({
   name: 'nest-admin',
   entry: './handler.ts',
   timeoutSeconds: 15,
+  memoryMB: 256,
 });

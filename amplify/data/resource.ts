@@ -78,6 +78,10 @@ const schema = a.schema({
   Signal: a.model({ ...sealed, kind: a.ref('SignalKind').required(), callId: a.string().required() })
     .secondaryIndexes(i => [i('nestId')]).authorization(sealedAuth),
 
+  // Daily AI-use counter per person, kept by the AI function to stay well inside the AWS credits.
+  // Members can't see or change it.
+  AiUsage: a.model({ count: a.integer().required() }).authorization(allow => [allow.owner().to(['read'])]),
+
   // ---------- server-side actions ----------
   // AI is opt-in and only ever sees the text a member chooses to send it. Family chats never go here.
   askAi: a.query()
@@ -97,7 +101,7 @@ const schema = a.schema({
     .returns(a.json())
     .authorization(allow => [allow.authenticated()])
     .handler(a.handler.function(nestAdmin)),
-}).authorization(allow => [allow.resource(nestAdmin)]);
+}).authorization(allow => [allow.resource(nestAdmin), allow.resource(ai)]);
 
 export type Schema = ClientSchema<typeof schema>;
 

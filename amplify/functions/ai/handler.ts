@@ -1,8 +1,27 @@
 import { BedrockRuntimeClient, ConverseCommand } from '@aws-sdk/client-bedrock-runtime';
+import type { AppSyncIdentityCognito } from 'aws-lambda';
+import { Amplify } from 'aws-amplify';
+import { generateClient } from 'aws-amplify/data';
+import { getAmplifyDataClientConfig } from '@aws-amplify/backend/function/runtime';
+import { env } from '$amplify/env/ai';
 import type { Schema } from '../../data/resource';
 
+const { resourceConfig, libraryOptions } = await getAmplifyDataClientConfig(env);
+Amplify.configure(resourceConfig, libraryOptions);
+const db = generateClient<Schema>();
 const bedrock = new BedrockRuntimeClient({});
-const MAX_INPUT = 6000;
+
+// Cost guard-rails: short inputs, short answers, and a daily cap per person.
+const MAX_INPUT = 2000;
+const DAILY_LIMIT = Number(process.env.AI_DAILY_LIMIT ?? 40);
+
+async function spendOne(sub: string) {
+  const id = `${sub}#${new Date().toISOString().slice(0, 10)}`;
+  const { data } = await db.models.AiUsage.get({ id });
+  if ((data?.count ?? 0) >= DAILY_LIMIT) throw new Error('AI Friend is resting for today. Try again tomorrow 🌙');
+  if (data) await db.models.AiUsage.update({ id, count: data.count + 1 });
+  else await db.models.AiUsage.create({ id, count: 1 });
+}
 
 // Each mode has its own instructions. Nothing is stored: the text comes in, the answer goes out.
 const PROMPTS: Record<string, (age?: number | null) => string> = {
@@ -23,11 +42,12 @@ export const handler: Schema['askAi']['functionHandler'] = async event => {
   const { mode, text, age } = event.arguments;
   const prompt = PROMPTS[mode];
   if (!prompt) throw new Error('Unknown AI mode');
+  await spendOne((event.identity as AppSyncIdentityCognito).sub);
   const res = await bedrock.send(new ConverseCommand({
     modelId: process.env.BEDROCK_MODEL_ID,
     system: [{ text: prompt(age) }],
     messages: [{ role: 'user', content: [{ text: (text || 'Pick a word.').slice(0, MAX_INPUT) }] }],
-    inferenceConfig: { maxTokens: mode === 'doodleWord' ? 10 : 300, temperature: mode === 'doodleWord' ? 1 : 0.6 },
+    inferenceConfig: { maxTokens: mode === 'doodleWord' ? 10 : mode === 'summary' ? 200 : 250, temperature: mode === 'doodleWord' ? 1 : 0.6 },
   }));
   return res.output?.message?.content?.map(c => c.text ?? '').join('').trim() ?? '';
 };

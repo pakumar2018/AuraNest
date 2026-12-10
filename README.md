@@ -69,6 +69,14 @@ Before the first deploy, set these secrets (Amplify console → Secrets, or `npx
 
 Deploy: connect this repo in the AWS Amplify console. `amplify.yml` builds the backend and the site.
 
+## Cost (built to stay inside AWS free credits)
+
+- **AI:** Amazon Nova Lite, short inputs (2,000 characters) and short answers, and at most **40 AI requests per person per day**. A family of 4 using it daily costs well under $1 a month.
+- **Functions:** 256 MB, short time-outs, well inside Lambda's free allowance.
+- **Data, sign-in, storage:** pay-per-use (DynamoDB on demand, AppSync, Cognito, S3), so a quiet app costs close to nothing.
+- **Calls:** audio and video go device to device and never through AWS, so calls cost nothing to host.
+- Set an **AWS Budget** alert (Billing → Budgets) so you hear about any spending early.
+
 ## Status
 
 - ✅ Look and feel, all screens (made-up demo family)
