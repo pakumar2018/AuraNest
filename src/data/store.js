@@ -22,7 +22,7 @@ function toEvent(x) {
 
 async function reload() {
   const n = svc.nest;
-  clear(FAMILY).push(...n.members.map((m, i) => ({ id: m.id, role: m.role, name: m.profile?.name || 'New member', face: m.profile?.face || '🐣', c: m.profile?.c || PALETTE[i % 4], age: m.profile?.age, on: !!m.profile?.on })));
+  clear(FAMILY).push(...n.members.map((m, i) => ({ id: m.id, role: m.role, name: m.profile?.name || 'New member', face: m.profile?.face || '🐣', c: m.profile?.c || PALETTE[i % 4], age: m.profile?.age, on: !!m.profile?.on, photo: m.profile?.photo || null })));
   clear(MESSAGES).push(...(await svc.list('Message')).map(toMessage));
   clear(ENTRIES).push(...(await svc.list('Entry')).map(toEntry).reverse());
   clear(EVENTS).push(...(await svc.list('Event')).map(toEvent).sort((a, b) => a.at - b.at));
@@ -95,6 +95,12 @@ export const store = {
   async attach(service) { services = { [service.me.id]: service }; svc = service; await reload(); live(); },
 
   // ---------- writes (all encrypted by the service) ----------
+  // Name, avatar, colour or own photo. Saved inside the member's encrypted profile, so only the Nest sees it.
+  async updateProfile(patch) {
+    const mine = svc.nest.members.find(m => m.id === svc.me.id);
+    await svc.setProfile({ ...(mine.profile || {}), ...patch });
+    await reload(); onChange('profile');
+  },
   sendMessage: (vis, text) => svc.send('Message', { vis, channel: vis, data: { text } }),
   saveEntry: (vis, kind, data) => svc.send('Entry', { vis, kind, data: { kind, ...data } }),
   saveEvent: (vis, data) => svc.send('Event', { vis, data }),

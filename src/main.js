@@ -16,7 +16,7 @@ const parentNames = () => FAMILY.filter(m => m.role === 'parent').map(m => m.nam
 // ---------- helpers ----------
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const av = (m, cls = '', dot = false) => `<span class="av ${cls}" style="--c:${m.c}">${m.face}${dot && m.on ? '<span class="on"></span>' : ''}</span>`;
+const av = (m, cls = '', dot = false) => `<span class="av ${cls}${m.photo ? ' pic' : ''}" style="--c:${m.c}${m.photo ? `;background-image:url('${m.photo}')` : ''}">${m.photo ? '' : m.face}${dot && m.on ? '<span class="on"></span>' : ''}</span>`;
 const VIS = { family: ['fam', '👨‍👩‍👧 Family'], parents: ['par', '👪 Parents only'], me: ['me', '🔒 Just me'] };
 const visChip = v => `<span class="chip ${VIS[v][0]}">${VIS[v][1]}</span>`;
 // What may this person see? Kids see Family items only (plus their own). "Just me" is the author's alone.
@@ -276,8 +276,40 @@ function tttWinner(b) {
   for (const [a, c, d] of [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]]) if (b[a] && b[a] === b[c] && b[a] === b[d]) return b[a];
   return b.every(Boolean) ? 'tie' : '';
 }
+const FACES = ['🦊', '🐻', '🐰', '🐯', '🐼', '🐨', '🦉', '🐧', '🦄', '🐶', '🐱', '🐸', '🦁', '🐵', '🐢', '🐳'];
+const COLORS = ['#D94F5C', '#E8833A', '#E0A03A', '#2F8F7A', '#6FA8DC', '#4C6FB8', '#8C6BB1', '#C76B98'];
+function profileCard() {
+  const me = who(state.me);
+  return `<div class="card profile"><h3 style="font-size:17px;margin-bottom:10px">Your profile</h3>
+    <div class="prof-top">${av(me, 'lg')}
+      <div style="flex:1;min-width:0"><input id="profName" value="${esc(me.name)}" maxlength="24" aria-label="Your name">
+        <div class="prof-btns"><label class="tb">📷 ${me.photo ? 'Change photo' : 'Use my photo'}<input id="profPhoto" type="file" accept="image/*" hidden></label>
+        ${me.photo ? '<button class="tb" data-prof="nophoto">Use an animal</button>' : ''}</div></div></div>
+    <p class="muted small" style="margin:12px 0 6px">${me.photo ? 'Or pick an animal instead' : 'Pick your animal'}</p>
+    <div class="faces">${FACES.map(f => `<button data-face="${f}" class="${!me.photo && me.face === f ? 'on' : ''}" aria-label="${f}">${f}</button>`).join('')}</div>
+    <p class="muted small" style="margin:12px 0 6px">Your colour</p>
+    <div class="colors">${COLORS.map(c => `<button data-col="${c}" class="${me.c === c ? 'on' : ''}" style="background:${c}" aria-label="Colour"></button>`).join('')}</div>
+    <p class="muted small" style="margin:10px 0 0">🔐 Your photo is encrypted on this device. Only your Nest can see it.</p>
+  </div>`;
+}
+// Crop a photo to a square and shrink it, so profile pictures stay small.
+function squarePhoto(file, size) {
+  return new Promise((res, rej) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const s = Math.min(img.width, img.height), c = document.createElement('canvas'); c.width = c.height = size;
+      c.getContext('2d').drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, size, size);
+      URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', 0.82));
+    };
+    img.onerror = () => rej(new Error('That photo could not be opened'));
+    img.src = url;
+  });
+}
+const saveProfile = patch => store.updateProfile(patch).then(() => toast('Profile saved 🔐')).catch(e => toast(e.message));
+
 function nest() {
   return `<div class="pad stack" style="padding-top:8px">
+    ${profileCard()}
     <div class="card" style="text-align:center">${LOGO.replace('class="logo"', 'style="width:72px;height:72px"')}<h2>${NEST_NAME()}</h2><p class="muted small" style="margin:4px 0 0">${FAMILY.length} of 4 members</p></div>
     <div class="card"><h3 style="font-size:17px;margin-bottom:4px">Members</h3>
       ${FAMILY.map(m => `<div class="mem">${av(m)}<span class="nm">${m.name}${m.age ? ` <span class="muted small">(${m.age})</span>` : ''}</span><span class="chip ${m.role === 'parent' ? 'par' : 'fam'}">${m.role === 'parent' ? 'Parent' : 'Kid'}</span></div>`).join('')}
@@ -469,6 +501,9 @@ document.addEventListener('click', e => {
   }
   if (d.go === 'welcome') { doodle.reset(); state.trial = false; state.screen = 'welcome'; state.tab = 'home'; state.game = null; render(); scrollTo(0, 0); return; }
   if (t.id === 'meBtn') { $('#menu').classList.toggle('hidden'); return; }
+  if (d.face) { saveProfile({ face: d.face, photo: null }); return; }
+  if (d.col && t.closest('.colors')) { saveProfile({ c: d.col }); return; }
+  if (d.prof === 'nophoto') { saveProfile({ photo: null }); return; }
   if (d.season) { state.season = d.season; try { localStorage.setItem('nest-season', d.season); } catch {} const keep = !$('#menu')?.classList.contains('hidden'); render(); if (keep) $('#menu').classList.remove('hidden'); toast(d.season === 'auto' ? `Auto: it's ${season()} now` : `${SEASONS.find(x => x[0] === d.season)[1]} ${SEASONS.find(x => x[0] === d.season)[2]} look on`); return; }
   if (d.me) { doodle.reset(); store.use(d.me).then(() => { state.me = d.me; state.chat = 'family'; state.jfilter = 'all'; render(); toast(`Now viewing as ${who(d.me).name} (${who(d.me).role === 'kid' ? 'Kid' : 'Parent'})`); }); return; }
   if (d.tab != null && d.tab !== '') { doodle.reset(); state.tab = d.tab; if (d.tab !== 'play') state.game = null; render(); scrollTo(0, 0); return; }
@@ -488,7 +523,9 @@ document.addEventListener('click', e => {
   }
   if ('reset' in d) { state.ttt = Array(9).fill(''); render(); return; }
 });
-document.addEventListener('change', e => { if (e.target.name === 'st') { state.store = e.target.value; toast('Storage choice saved'); } });
+document.addEventListener('change', async e => {
+  if (e.target.id === 'profPhoto' && e.target.files[0]) { try { saveProfile({ photo: await squarePhoto(e.target.files[0], 240) }); } catch (err) { toast(err.message); } return; }
+  if (e.target.id === 'profName') { const v = e.target.value.trim(); if (v) saveProfile({ name: v }); return; } if (e.target.name === 'st') { state.store = e.target.value; toast('Storage choice saved'); } });
 document.addEventListener('submit', e => {
   if (e.target.id === 'dgGuess') { e.preventDefault(); doodle.submit(e.target); return; }
   if (e.target.id !== 'send') return; e.preventDefault();

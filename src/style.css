@@ -349,3 +349,17 @@ body[data-season="spring"] .chip.par, body[data-season="summer"] .chip.par, body
 .welcome .promise div { padding: 8px 12px; font-size: 15px; }
 .welcome .tag { margin-bottom: 4px; }
 .welcome p.muted { margin: 0; }
+
+/* ---------- profile pictures ---------- */
+.av.pic { background-size: cover; background-position: center; }
+.prof-top { display: flex; align-items: center; gap: 14px; }
+.prof-top input { width: 100%; padding: 10px 12px; border-radius: 14px; border: 2px solid var(--line); background: white; font: 600 18px var(--head); outline: none; }
+.prof-top input:focus { border-color: var(--coral); }
+.prof-btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.prof-btns .tb { padding: 7px 11px; border-radius: 12px; background: var(--card); border: 2px solid var(--line); font: 600 13px var(--head); cursor: pointer; }
+.faces { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
+.faces button { aspect-ratio: 1; border-radius: 14px; font-size: 22px; background: var(--card); border: 2px solid var(--line); }
+.faces button.on { border-color: var(--coral); background: color-mix(in srgb, var(--coral) 12%, white); transform: scale(1.06); }
+.colors { display: flex; gap: 8px; flex-wrap: wrap; }
+.colors button { width: 32px; height: 32px; border-radius: 50%; border: 3px solid white; box-shadow: 0 0 0 2px var(--line); }
+.colors button.on { box-shadow: 0 0 0 3px var(--ink); }
