@@ -1,6 +1,12 @@
 node_modules/
 dist/
 preview/
-.amplify/
-amplify_outputs.json
 .env*
+
+# Amplify Gen 3: build output, this machine's local stack, and local secrets (never commit these)
+.amplify/
+.secrets/
+amplify.local.json
+
+# scripts/check-rls.mjs's throwaway database
+.rls-check-db/

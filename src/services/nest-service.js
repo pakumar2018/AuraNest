@@ -1,6 +1,11 @@
 // The app's one door to the backend. Screens call this; it encrypts on the way out, decrypts on the way in,
-// and works the same whether the transport is real Amplify (amplify-transport.js) or the in-memory
-// stand-in used for tests and offline development (memory-transport.js).
+// and works the same whether the transport is the real Amplify Gen 3 backend (gen3-transport.js) or the
+// in-memory stand-in used for tests and offline development (memory-transport.js).
+//
+// Devices: each member has ONE identity key (the "member key") per Nest, published once in their Member
+// record. Each phone or browser also has its own device key. The first device makes the member key; any
+// later device has to be approved by one of the member's approved devices, which hands it the member key
+// (a DeviceGrant). Until then the new device can sign in but can't open anything.
 import * as C from '../crypto/nest-crypto.js';
 
 const FAMILY_MODELS = ['Message', 'Entry', 'Event', 'Announcement', 'Reaction', 'GameMove', 'Signal'];
@@ -14,19 +19,43 @@ export async function hashInviteCode(code) {
 }
 
 /**
- * transport: { me(): ownerId, create(model, rec), update(model, rec), get(model, id), list(model, nestId),
- *              listMine(model), subscribe(model, nestId, cb) -> unsubscribe, call(name, args) }
- * keystore:  { get(key), set(key, value) }  (IndexedDB in the browser, a Map in tests)
+ * transport: { me(): userId, create(model, rec), update(model, rec), remove(model, id), get(model, id),
+ *              list(model, nestId), listMine(model), subscribe(model, nestId, cb) -> unsubscribe, call(name, args) }
+ * keystore:  { get(key), set(key, value), delete?(key) }  (IndexedDB in the browser, a Map in tests)
+ * deviceLabel: a short, generic name for this device ("Chrome on Windows"), shown in the device list.
  */
-export function createNestService({ transport, keystore }) {
+export function createNestService({ transport, keystore, deviceLabel = 'This device' }) {
   const S = { me: null, nest: null };
 
-  // ---------- this device's key pair ----------
-  async function deviceKeys() {
-    const id = transport.me(), slot = 'device:' + id;
-    let k = await keystore.get(slot);
-    if (!k) { k = await C.createDeviceKeys(); await keystore.set(slot, k); }
-    return k;
+  // ---------- this device and this member ----------
+  async function thisDevice() {
+    const slot = 'devkey:' + transport.me();
+    let d = await keystore.get(slot);
+    if (!d) { const k = await C.createDeviceKeys(); d = { deviceId: uuid(), privateKey: k.privateKey, publicJwk: k.publicJwk }; await keystore.set(slot, d); }
+    return d;
+  }
+  const memberSlot = nestId => `member:${transport.me()}:${nestId}`;
+
+  async function ensureDeviceRecord(nestId, nest, device) {
+    const id = transport.me();
+    const mine = (await transport.list('Device', nestId)).find(d => d.owner === id && d.deviceId === device.deviceId);
+    if (mine) return mine;
+    return transport.create('Device', { nestId, deviceId: device.deviceId, publicJwk: device.publicJwk, label: deviceLabel,
+      readers: [...new Set([...nest.parents, id])] });
+  }
+
+  // A new device looks for an approval its member's other device left for it.
+  async function claimGrant(nestId, myMember, device) {
+    const id = transport.me();
+    for (const g of await transport.list('DeviceGrant', nestId)) {
+      if (g.owner !== id || g.deviceId !== device.deviceId) continue;
+      try {
+        const key = await C.openDeviceGrant(g, { devicePrivateKey: device.privateKey, memberPublicJwk: myMember.publicJwk });
+        await keystore.set(memberSlot(nestId), key);
+        return key;
+      } catch { /* not a real approval: ignore it */ }
+    }
+    return null;
   }
 
   // ---------- loading a Nest ----------
@@ -36,9 +65,22 @@ export function createNestService({ transport, keystore }) {
     if (!rec) throw new Error('Nest not found');
     const parents = rec.parents.filter(Boolean), readers = rec.readers.filter(Boolean);
     const role = parents.includes(id) ? 'parent' : 'kid';
-    const dk = await deviceKeys();
-    S.me = { id, role, privateKey: dk.privateKey, publicJwk: dk.publicJwk };
     const memberRecs = await transport.list('Member', nestId);
+    const myMember = memberRecs.find(m => m.owner === id);
+    const device = await thisDevice();
+
+    let member = await keystore.get(memberSlot(nestId));
+    if (!member && myMember) member = await claimGrant(nestId, myMember, device);
+    if (!member && myMember) {
+      // A new device for someone who is already in the Nest: it waits until one of their devices approves it.
+      await ensureDeviceRecord(nestId, { parents }, device);
+      S.me = { id, role, deviceId: device.deviceId, pending: true };
+      S.nest = { id: nestId, rec, readers, parents, members: [], keys: {}, pending: true };
+      return S.nest;
+    }
+    if (!member) { member = await C.createDeviceKeys(); await keystore.set(memberSlot(nestId), { privateKey: member.privateKey, publicJwk: member.publicJwk }); }
+
+    S.me = { id, role, privateKey: member.privateKey, publicJwk: member.publicJwk, deviceId: device.deviceId, pending: false };
     const members = memberRecs.map(m => ({ id: m.owner, role: m.role, publicJwk: m.publicJwk, rec: m }));
     S.nest = { id: nestId, rec, readers, parents, members, keys: {} };
     // Unwrap the Nest keys that were wrapped for me.
@@ -54,16 +96,19 @@ export function createNestService({ transport, keystore }) {
     return S.nest;
   }
   const open = payload => C.decryptItem(typeof payload === 'string' ? JSON.parse(payload) : payload, { nest: S.nest, me: S.me });
+  const ready = () => { if (!S.nest || S.nest.pending) throw new Error('This device is waiting for approval from one of your other devices'); };
 
   async function addMember(profile) {
-    const dk = await deviceKeys(), id = transport.me(), mid = uuid();
+    const id = transport.me(), mid = uuid(), device = await thisDevice();
     const payload = S.nest.keys.family ? await C.encryptItem({ id: mid, nest: S.nest, me: S.me, vis: 'family', data: profile }) : { pending: true, profile: null };
-    await transport.create('Member', { id: mid, nestId: S.nest.id, role: S.me.role, publicJwk: dk.publicJwk, payload, readers: S.nest.readers });
+    // deviceId: the device that made this member key, so the device list can show it as approved.
+    await transport.create('Member', { id: mid, nestId: S.nest.id, role: S.me.role, publicJwk: S.me.publicJwk, deviceId: device.deviceId, payload, readers: S.nest.readers });
+    await ensureDeviceRecord(S.nest.id, S.nest, device);
   }
 
   // Wrap the Nest keys for members who don't have them from me yet. Runs on a parent's device whenever it loads.
   async function shareKeys() {
-    if (S.me.role !== 'parent' || !S.nest.keys.family) return 0;
+    if (S.me.pending || S.me.role !== 'parent' || !S.nest.keys.family) return 0;
     const sent = new Set((await transport.list('KeyEnvelope', S.nest.id)).filter(e => e.senderId === S.me.id).map(e => e.recipientId + '/' + e.name));
     let n = 0;
     for (const m of S.nest.members) {
@@ -84,10 +129,21 @@ export function createNestService({ transport, keystore }) {
     return [S.me.id];
   }
 
+  // ---------- my devices ----------
+  async function myDevices() {
+    const id = transport.me(), here = (await thisDevice()).deviceId;
+    const mine = (await transport.list('Member', S.nest.id)).find(m => m.owner === id);
+    const granted = new Set((await transport.list('DeviceGrant', S.nest.id)).filter(g => g.owner === id).map(g => g.deviceId));
+    return (await transport.list('Device', S.nest.id)).filter(d => d.owner === id).map(d => ({
+      recordId: d.id, deviceId: d.deviceId, label: d.label, addedAt: d.createdAt, thisDevice: d.deviceId === here,
+      approved: d.deviceId === mine?.deviceId || granted.has(d.deviceId) || (d.deviceId === here && !S.me.pending),
+    }));
+  }
+
   return {
     get me() { return S.me; },
     get nest() { return S.nest; },
-    deviceKeys,
+    thisDevice,
 
     async myNests() { return (await transport.listMine('Nest')).map(n => n.id); },
 
@@ -106,8 +162,10 @@ export function createNestService({ transport, keystore }) {
       return load(rec.id);
     },
 
+    // Opens a Nest on this device. If this device still needs approval, the result has `pending: true`.
     async openNest(nestId) {
       await load(nestId);
+      if (S.nest.pending) return S.nest;
       if (!S.nest.members.some(m => m.id === S.me.id)) { await addMember(null); await load(nestId); }
       if (await shareKeys()) await load(nestId);
       // A member who joined before getting keys fills in their profile once the Family key arrives.
@@ -115,28 +173,57 @@ export function createNestService({ transport, keystore }) {
     },
 
     async setProfile(profile) {
+      ready();
       const mine = S.nest.members.find(m => m.id === S.me.id);
       const payload = await C.encryptItem({ id: mine.rec.id, nest: S.nest, me: S.me, vis: 'family', data: profile });
       await transport.update('Member', { id: mine.rec.id, payload });
       mine.profile = profile;
     },
 
+    // ---------- devices ----------
+    myDevices,
+    // Approve one of my own devices that is waiting: hand it my member key, wrapped for that device only.
+    async approveDevice(deviceId) {
+      ready();
+      const d = (await transport.list('Device', S.nest.id)).find(x => x.owner === S.me.id && x.deviceId === deviceId);
+      if (!d) throw new Error('That device is not one of yours');
+      const grant = await C.grantDevice({ nestId: S.nest.id, userId: S.me.id, deviceId, member: S.me, devicePublicJwk: d.publicJwk });
+      const { nestId, ...fields } = grant;
+      await transport.create('DeviceGrant', { nestId, ...fields, readers: [S.me.id] });
+    },
+    // Take away a device's approval (and drop it from the list). Use auth.signOutEverywhere() as well for a
+    // lost or stolen device.
+    async removeDevice(deviceId) {
+      if (deviceId === (await thisDevice()).deviceId) throw new Error('You can’t remove the device you’re using');
+      const id = transport.me();
+      for (const model of ['DeviceGrant', 'Device']) {
+        for (const r of await transport.list(model, S.nest.id)) if (r.owner === id && r.deviceId === deviceId) await transport.remove(model, r.id);
+      }
+    },
+
+    // ---------- invites and kids ----------
     async createInvite(role = 'parent') {
+      ready();
       if (S.me.role !== 'parent') throw new Error('Only parents can invite');
       if (S.nest.readers.length >= 4) throw new Error('This Nest is full (4 members)');
-      const r = globalThis.crypto.getRandomValues(new Uint8Array(4));
+      const r = globalThis.crypto.getRandomValues(new Uint8Array(6)); // 6 words: about 16.7 million codes
       const code = [...r].map(b => WORDS[b % WORDS.length]).join(' ');
       await transport.create('Invite', { nestId: S.nest.id, codeHash: await hashInviteCode(code), role,
         expiresAt: new Date(Date.now() + 48 * 3600e3).toISOString(), readers: S.nest.parents });
       return code;
     },
     async acceptInvite(code) { const r = await transport.call('acceptInvite', { code }); return this.openNest(r.nestId); },
-    async createKidLogin() { return transport.call('createKidLogin', { nestId: S.nest.id }); },
+    // Add a kid with a username of the parent's choosing. Returns the sign-in to pair onto the kid's device
+    // once (src/services/kid-login.js); Aura Nest never stores it.
+    async createKidLogin(username) { ready(); return transport.call('createKidLogin', { nestId: S.nest.id, username }); },
+    // A kid's device was lost or replaced: a fresh sign-in to pair onto the new device. The old one stops working.
+    async resetKidDevice(kidId) { ready(); return transport.call('resetKidDevice', { nestId: S.nest.id, kidId }); },
     shareKeys,
     async refresh() { return load(S.nest.id); },
 
     // ---------- encrypted family records ----------
     async send(model, { vis = 'family', data, ...extra }) {
+      ready();
       if (!FAMILY_MODELS.includes(model)) throw new Error('Unknown record type ' + model);
       const id = uuid();
       const payload = await C.encryptItem({ id, nest: S.nest, me: S.me, vis, data });
@@ -144,6 +231,7 @@ export function createNestService({ transport, keystore }) {
       return { id, author: S.me.id, vis, data, ...extra };
     },
     async list(model) {
+      ready();
       const out = [];
       for (const r of await transport.list(model, S.nest.id)) {
         try { out.push({ id: r.id, author: r.owner, vis: r.vis, createdAt: r.createdAt, data: await open(r.payload), rec: r }); } catch { /* not for me */ }
@@ -151,6 +239,7 @@ export function createNestService({ transport, keystore }) {
       return out.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
     },
     subscribe(model, cb) {
+      ready();
       return transport.subscribe(model, S.nest.id, async r => {
         try { cb({ id: r.id, author: r.owner, vis: r.vis, createdAt: r.createdAt, data: await open(r.payload), rec: r }); } catch { /* not for me */ }
       });

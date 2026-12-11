@@ -1,0 +1,27 @@
+// Aura Nest on AWS Amplify Gen 3.
+// - deploy: Vite builds the app into dist/, and the Node.js adapter adds the small API in server/
+//   (invites, kids' sign-ins, AI). Requests under /api go to the API; everything else is the app.
+// - backend: managed Postgres (tables and security rules live in migrations/) plus sign-in.
+{
+  "name": "aura-nest",
+  "deploy": {
+    "install": "npm ci",
+    "build": "npx @aws-amplifygen3/adapter-nodejs build --entrypoint server/index.mjs --route /api --static-dir dist",
+    "output_directory": ".amplify"
+  },
+  "backend": {
+    "auth": {
+      "appName": "Aura Nest",
+      // Parents register with their first and last name, an email and a password (at least 8 characters),
+      // then confirm the email from the link the backend sends before they can sign in.
+      // Kids' devices sign in with an internal email and a long random password that a parent's phone
+      // creates (server/nest-admin.mjs, already marked verified), so kids never need an email of their own.
+      "emailAndPassword": { "enabled": true, "requireEmailVerification": true },
+      "plugins": {
+        // Two-step sign-in with an authenticator app (6-digit codes) and backup codes. The app requires it for
+        // parents, and the server refuses to add kids, reset kids' devices or let a parent join without it.
+        "twoFactor": { "enabled": true }
+      }
+    }
+  }
+}

@@ -1,0 +1,93 @@
+// Checks Aura Nest's row level security rules without Docker or AWS: it applies the migrations to a throwaway
+// Postgres (with a small stand-in for Amplify's `auth` schema) and tries every rule as different family members.
+// Run:  npm install --no-save embedded-postgres pg  &&  npm run check:rls
+import EmbeddedPostgres from 'embedded-postgres';
+import pg from 'pg';
+import { readFileSync, readdirSync, rmSync } from 'node:fs';
+
+const dir = new URL('../.rls-check-db', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+rmSync(dir, { recursive: true, force: true });
+const server = new EmbeddedPostgres({ databaseDir: dir, user: 'postgres', password: 'pw', port: 54329, persistent: false });
+await server.initialise(); await server.start();
+const db = new pg.Client({ host: 'localhost', port: 54329, user: 'postgres', password: 'pw', database: 'postgres' });
+await db.connect();
+
+await db.query(`
+  create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
+  create schema auth; create table auth."user" (id text primary key);
+  create function auth.uid() returns text language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '') $$;
+  grant usage on schema auth to anon, authenticated, service_role;
+  grant execute on function auth.uid() to anon, authenticated, service_role;
+  insert into auth."user" values ('mom'), ('dad'), ('kid'), ('eve');
+`);
+const migrations = new URL('../migrations/', import.meta.url);
+for (const f of readdirSync(migrations).filter(f => f.endsWith('.sql')).sort()) await db.query(readFileSync(new URL(f, migrations), 'utf8'));
+await db.query(`grant usage on schema public to anon, authenticated, service_role;
+  grant all on all tables in schema public to service_role;`); // the platform's own grants, simulated
+
+let pass = 0, fail = 0;
+const as = async (who, sql, params = []) => {
+  await db.query('begin');
+  try {
+    await db.query(`set local role ${who === 'service' ? 'service_role' : who ? 'authenticated' : 'anon'}`);
+    await db.query(`select set_config('request.jwt.claim.sub', $1, true)`, [who && who !== 'service' ? who : '']);
+    const r = await db.query(sql, params); await db.query('commit'); return r;
+  } catch (e) { await db.query('rollback'); throw e; }
+};
+const ok = async (name, fn) => { try { await fn(); pass++; console.log('ok  ', name); } catch (e) { fail++; console.log('FAIL', name, '-', e.message); } };
+const refused = async (name, fn) => { try { await fn(); fail++; console.log('FAIL', name, '- was allowed'); } catch (e) { pass++; console.log('ok  ', name, '(refused:', e.message + ')'); } };
+const eq = (a, b) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`); };
+
+let nest;
+await ok('mom creates a Nest with only herself', async () => {
+  nest = (await as('mom', `insert into public.nests (payload, readers, parents) values ('{}', '{mom}', '{mom}') returning id`)).rows[0].id;
+});
+await refused('mom cannot create a Nest that already includes dad', () => as('mom', `insert into public.nests (payload, readers, parents) values ('{}', '{mom,dad}', '{mom}')`));
+await refused('mom cannot add dad to readers herself (no column grant)', () => as('mom', `update public.nests set readers = '{mom,dad}' where id = $1`, [nest]));
+await ok('dad (not a member yet) sees no Nest', async () => eq((await as('dad', 'select id from public.nests')).rowCount, 0));
+await refused('eve cannot post into mom\'s Nest', () => as('eve', `insert into public.records (model, nest_id, readers, vis, payload) values ('Message', $1, '{eve}', 'family', '{}')`, [nest]));
+await ok('signed-out visitor sees nothing', async () => { try { eq((await as(null, 'select * from public.nests')).rowCount, 0); } catch (e) { if (!/permission denied/.test(e.message)) throw e; } });
+
+await ok('server adds dad (parent) and the kid', async () => {
+  await as('service', `update public.nests set readers = '{mom,dad,kid}', parents = '{mom,dad}' where id = $1`, [nest]);
+});
+await ok('dad now sees the Nest', async () => eq((await as('dad', 'select id from public.nests')).rowCount, 1));
+
+await ok('mom posts a Family message to everyone', () => as('mom', `insert into public.records (model, nest_id, readers, vis, payload) values ('Message', $1, '{mom,dad,kid}', 'family', '{}')`, [nest]));
+await ok('dad posts a Parents-only message', () => as('dad', `insert into public.records (model, nest_id, readers, vis, payload) values ('Message', $1, '{mom,dad}', 'parents', '{}')`, [nest]));
+await refused('a parent cannot sneak the kid onto a Parents-only message', () => as('dad', `insert into public.records (model, nest_id, readers, vis, payload) values ('Message', $1, '{mom,dad,kid}', 'parents', '{}')`, [nest]));
+await refused('nobody can address a record to an outsider', () => as('mom', `insert into public.records (model, nest_id, readers, vis, payload) values ('Message', $1, '{mom,eve}', 'family', '{}')`, [nest]));
+await ok('the kid sees the Family message but not the Parents-only one', async () => eq((await as('kid', `select vis from public.records where model = 'Message' order by seq`)).rows.map(r => r.vis), ['family']));
+await ok('the kid writes a Parents-only journal entry (parents + kid)', () => as('kid', `insert into public.records (model, nest_id, readers, vis, payload) values ('Entry', $1, '{mom,dad,kid}', 'parents', '{}')`, [nest]));
+await refused('the kid has no "Just me"', () => as('kid', `insert into public.records (model, nest_id, readers, vis, payload) values ('Entry', $1, '{kid}', 'me', '{}')`, [nest]));
+await ok('mom writes a "Just me" entry', () => as('mom', `insert into public.records (model, nest_id, readers, vis, payload) values ('Entry', $1, '{mom}', 'me', '{}')`, [nest]));
+await refused('"Just me" cannot list anyone else', () => as('mom', `insert into public.records (model, nest_id, readers, vis, payload) values ('Entry', $1, '{mom,dad}', 'me', '{}')`, [nest]));
+await ok('dad cannot see mom\'s "Just me" entry', async () => eq((await as('dad', `select vis from public.records where model = 'Entry' order by seq`)).rows.map(r => r.vis), ['parents']));
+await refused('the kid cannot create invites', () => as('kid', `insert into public.records (model, nest_id, readers, vis, fields) values ('Invite', $1, '{kid}', null, '{}')`, [nest]));
+await ok('mom creates an invite for the parents', () => as('mom', `insert into public.records (model, nest_id, readers, fields) values ('Invite', $1, '{mom,dad}', '{"codeHash":"x"}')`, [nest]));
+await refused('dad cannot rewrite mom\'s message', async () => { const r = await as('dad', `update public.records set payload = '{"x":1}' where owner_id = 'mom' returning id`); if (!r.rowCount) throw new Error('0 rows'); });
+await refused('mom cannot change who may read a record (no column grant)', () => as('mom', `update public.records set readers = '{mom,eve}' where owner_id = 'mom'`));
+await ok('mom can re-encrypt her own record', async () => eq((await as('mom', `update public.records set payload = '{"v":2}' where owner_id = 'mom' and model = 'Message' returning id`)).rowCount, 1));
+await refused('members cannot read the usage counters', () => as('mom', 'select * from public.usage_counters'));
+await ok('whoami returns the caller', async () => eq((await as('dad', 'select public.whoami() as me')).rows[0].me, 'dad'));
+await refused('signed-out callers cannot call whoami', () => as(null, 'select public.whoami()'));
+
+// ---------- devices and kids ----------
+await ok('mom publishes her member key', () => as('mom', `insert into public.records (model, nest_id, readers, fields) values ('Member', $1, '{mom,dad,kid}', '{"deviceId":"phone"}')`, [nest]));
+await refused('a second member key for mom is refused (a new device must be approved)', () => as('mom', `insert into public.records (model, nest_id, readers, fields) values ('Member', $1, '{mom,dad,kid}', '{"deviceId":"laptop"}')`, [nest]));
+await refused('mom cannot swap her published key (no column grant on fields)', () => as('mom', `update public.records set fields = '{"publicJwk":"evil"}' where model = 'Member'`));
+await ok('a new device registers itself, waiting', () => as('mom', `insert into public.records (model, nest_id, readers, fields) values ('Device', $1, '{mom,dad}', '{"deviceId":"laptop"}')`, [nest]));
+await ok('mom\'s phone approves it', () => as('mom', `insert into public.records (model, nest_id, readers, fields) values ('DeviceGrant', $1, '{mom}', '{"deviceId":"laptop"}')`, [nest]));
+await ok('dad cannot read mom\'s device approval', async () => eq((await as('dad', `select id from public.records where model = 'DeviceGrant'`)).rowCount, 0));
+await ok('mom removes a device approval of hers', async () => eq((await as('mom', `delete from public.records where model = 'DeviceGrant' returning id`)).rowCount, 1));
+await ok('dad cannot delete mom\'s device record', async () => eq((await as('dad', `delete from public.records where model = 'Device' returning id`)).rowCount, 0));
+await ok('the server links the kid to mom', () => as('service', `insert into public.dependents (kid_id, username, parent_id, nest_id) values ('kid', 'anya.sunny', 'mom', $1)`, [nest]));
+await refused('usernames are unique', () => as('service', `insert into public.dependents (kid_id, username, parent_id, nest_id) values ('eve', 'anya.sunny', 'mom', $1)`, [nest]));
+await refused('usernames must be lowercase letters, numbers, . _ -', () => as('service', `insert into public.dependents (kid_id, username, parent_id, nest_id) values ('eve', 'Bad Name', 'mom', $1)`, [nest]));
+await ok('parents see the kid\'s link, and so does the kid', async () => { eq((await as('dad', 'select username from public.dependents')).rowCount, 1); eq((await as('kid', 'select username from public.dependents')).rowCount, 1); });
+await ok('an outsider sees no kids', async () => eq((await as('eve', 'select username from public.dependents')).rowCount, 0));
+await refused('members cannot add kids themselves', () => as('mom', `insert into public.dependents (kid_id, username, parent_id, nest_id) values ('eve', 'eve.kid', 'mom', $1)`, [nest]));
+
+console.log(`\n${pass} passed, ${fail} failed`);
+await db.end(); await server.stop();
+process.exit(fail ? 1 : 0);

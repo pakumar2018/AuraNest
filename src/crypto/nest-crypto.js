@@ -133,6 +133,36 @@ export async function safetyCode(a, b) {
   return digits.match(/.{5}/g).join(' ');
 }
 
+// ---------- approving a new device ----------
+// A member's identity key (the "member key" used everywhere above) lives on their approved devices only.
+// A new phone or browser makes its own device key pair and waits. One of the member's approved devices then
+// wraps the member key for that device's public key: without this grant, a new device that signed in with
+// a stolen password (and MFA code) still can't open anything. Bound to user, device and Nest.
+export async function grantDevice({ nestId, userId, deviceId, member, devicePublicJwk }) {
+  const k = await pairKey(member.privateKey, devicePublicJwk, 'device-grant');
+  const jwk = await subtle.exportKey('jwk', member.privateKey);
+  return { v: VERSION, nestId, userId, deviceId, ...(await seal(k, enc.encode(JSON.stringify(jwk)), aad(['device-grant', nestId, userId, deviceId]))) };
+}
+export async function openDeviceGrant(grant, { devicePrivateKey, memberPublicJwk }) {
+  const k = await pairKey(devicePrivateKey, memberPublicJwk, 'device-grant');
+  const jwk = JSON.parse(dec.decode(await open(k, grant, aad(['device-grant', grant.nestId, grant.userId, grant.deviceId]))));
+  const privateKey = await subtle.importKey('jwk', jwk, ECDH, true, ['deriveBits']);
+  const publicJwk = { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y };
+  if (publicJwk.x !== memberPublicJwk.x || publicJwk.y !== memberPublicJwk.y) throw new Error('This approval is not for this member');
+  return { privateKey, publicJwk };
+}
+
+// ---------- passphrase lock (kids' sign-in on a paired device) ----------
+// Locks a small secret (a kid's sign-in) with a passphrase, on the device only. Nothing here is sent anywhere.
+export async function lockWithPassphrase(value, passphrase, label) {
+  const salt = rand(16);
+  return { v: VERSION, kdf: 'PBKDF2-SHA256', rounds: PBKDF2_ROUNDS, salt: b64(salt),
+    ...(await seal(await passKey(passphrase, salt), enc.encode(JSON.stringify(value)), aad(['lock', label]))) };
+}
+export async function unlockWithPassphrase(box, passphrase, label) {
+  return JSON.parse(dec.decode(await open(await passKey(passphrase, unb64(box.salt)), box, aad(['lock', label]))));
+}
+
 // ---------- passphrase backup of the device key (to restore on a new phone) ----------
 const PBKDF2_ROUNDS = 600_000;
 async function passKey(passphrase, salt) {

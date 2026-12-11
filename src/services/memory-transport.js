@@ -1,12 +1,14 @@
-// An in-memory stand-in for the Amplify backend, for tests and offline development.
-// It applies the same rules as the real server: a record is returned only to its owner and its `readers`,
-// only the owner can change it, and acceptInvite / createKidLogin behave like functions/nest-admin.
+// An in-memory stand-in for the Amplify Gen 3 backend, for tests and offline development.
+// It applies the same rules as the real one (migrations/ and server/): a record is returned only to its owner
+// and its `readers`, only the owner can change or remove it, each member publishes one Member key per Nest,
+// and acceptInvite / createKidLogin / resetKidDevice behave like server/nest-admin.mjs.
 import { hashInviteCode } from './nest-service.js';
+import { KID_USERNAME } from './rules.js';
 
-const FAMILY_MODELS = ['Message', 'Entry', 'Event', 'Announcement', 'Reaction', 'GameMove', 'Signal', 'Member'];
+const SHARED_MODELS = ['Message', 'Entry', 'Event', 'Announcement', 'Reaction', 'GameMove', 'Member'];
 
 export function createMemoryCloud() {
-  const tables = {}, subs = [];
+  const tables = {}, subs = [], kids = new Map(); // kids: username -> { kidId, parentId, nestId }
   const t = m => (tables[m] ||= new Map());
   const clone = x => JSON.parse(JSON.stringify(x));
   const canRead = (r, who) => r.owner === who || (r.readers || []).includes(who);
@@ -20,7 +22,7 @@ export function createMemoryCloud() {
       if (n.readers.includes(id)) return;
       if (n.readers.length >= 4) throw new Error('This Nest is full (4 members)');
       n.readers.push(id); if (asParent) n.parents.push(id);
-      for (const m of FAMILY_MODELS) for (const r of t(m).values()) {
+      for (const m of SHARED_MODELS) for (const r of t(m).values()) {
         if (r.nestId !== nestId) continue;
         if (r.vis === 'family' || m === 'Member' || (asParent && r.vis === 'parents')) if (!r.readers.includes(id)) r.readers.push(id);
       }
@@ -30,14 +32,21 @@ export function createMemoryCloud() {
       async create(model, rec) {
         const r = { ...clone(rec), id: rec.id || `${model}-${++seq}`, owner: who, createdAt: new Date(Date.now() + seq).toISOString() };
         if (t(model).has(r.id)) throw new Error('Already exists');
+        if (model === 'Member' && [...t('Member').values()].some(m => m.nestId === r.nestId && m.owner === who)) throw new Error('Already a member key for this Nest');
         t(model).set(r.id, r); seq++;
         for (const s of subs) if (s.model === model && s.nestId === r.nestId && canRead(r, s.who)) setTimeout(() => s.cb(clone(r)));
         return clone(r);
       },
+      // Like the database's column grants: only the encrypted payload can change.
       async update(model, rec) {
         const r = t(model).get(rec.id);
         if (!r || r.owner !== who) throw new Error('Not allowed');
-        Object.assign(r, clone(rec)); return clone(r);
+        r.payload = clone(rec.payload); return clone(r);
+      },
+      async remove(model, id) {
+        const r = t(model).get(id);
+        if (!r || r.owner !== who) throw new Error('Not allowed');
+        t(model).delete(id);
       },
       async get(model, id) { const r = t(model).get(id); return r && canRead(r, who) ? clone(r) : null; },
       async list(model, nestId) { return [...t(model).values()].filter(r => r.nestId === nestId && canRead(r, who)).map(clone); },
@@ -55,9 +64,22 @@ export function createMemoryCloud() {
         if (name === 'createKidLogin') {
           const n = getNest(args.nestId);
           if (!n.parents.includes(who)) throw new Error('Only a parent in this Nest can add a kid');
-          const kid = `kid-${++users}::kid-${users}`;
+          const username = String(args.username ?? '').trim().toLowerCase();
+          if (!KID_USERNAME.test(username)) throw new Error('Usernames are 3–24 letters, numbers, dots, dashes or underscores');
+          if (kids.has(username)) throw new Error('That username is taken. Try another one.');
+          const kid = `kid-${++users}`;
           addReader(n.id, kid, false);
-          return { nestId: n.id, kidId: kid, login: { email: `${kid}@kids.aura-nest.invalid`, password: 'local-only' } };
+          kids.set(username, { kidId: kid, parentId: who, nestId: n.id });
+          return { nestId: n.id, kidId: kid, username, login: { email: `${kid}@kids.aura-nest.invalid`, password: `local-only-${users}` } };
+        }
+        if (name === 'resetKidDevice') {
+          const n = getNest(args.nestId);
+          if (!n.parents.includes(who)) throw new Error('Only a parent in this Nest can do that');
+          const entry = [...kids.entries()].find(([, k]) => k.kidId === args.kidId && k.nestId === n.id);
+          if (!entry) throw new Error('That kid is not in this Nest');
+          for (const m of ['Member', 'Device', 'DeviceGrant']) for (const [id, r] of t(m)) if (r.nestId === n.id && r.owner === args.kidId) t(m).delete(id);
+          for (const [id, r] of t('KeyEnvelope')) if (r.nestId === n.id && r.recipientId === args.kidId) t('KeyEnvelope').delete(id);
+          return { nestId: n.id, kidId: args.kidId, username: entry[0], login: { email: `${args.kidId}@kids.aura-nest.invalid`, password: `local-only-reset-${++users}` } };
         }
         if (name === 'askAi') return args.mode === 'kidFriend' ? 'That sounds fun! 🌟 Want to draw it or tell Mom and Dad about it?' : 'I hear you 💛 Want me to turn that into a journal entry? Tap 📒 and it stays private to you.';
         throw new Error('Unknown action ' + name);
@@ -67,4 +89,4 @@ export function createMemoryCloud() {
   return { server, tables };
 }
 
-export const memoryKeystore = () => { const m = new Map(); return { get: async k => m.get(k), set: async (k, v) => { m.set(k, v); } }; };
+export const memoryKeystore = () => { const m = new Map(); return { get: async k => m.get(k), set: async (k, v) => { m.set(k, v); }, delete: async k => { m.delete(k); } }; };

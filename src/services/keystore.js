@@ -13,4 +13,5 @@ const tx = async (mode, fn) => {
 export const browserKeystore = {
   get: key => tx('readonly', s => s.get(key)),
   set: (key, value) => tx('readwrite', s => s.put(value, key)),
+  delete: key => tx('readwrite', s => s.delete(key)),
 };

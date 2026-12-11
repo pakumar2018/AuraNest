@@ -1,4 +1,23 @@
 import { defineConfig } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
-// PREVIEW=1 builds one self-contained HTML file (fonts inlined) for sharing the look-and-feel preview.
-export default defineConfig({ plugins: process.env.PREVIEW ? [viteSingleFile()] : [] });
+
+// In development, serve the API (server/app.mjs) from the Vite dev server too, so `aws amplifygen3 local run`
+// starts everything. In production the Amplify Gen 3 Node.js adapter serves it (see amplify.jsonc).
+const devApi = {
+  name: 'aura-nest-dev-api',
+  async configureServer(server) {
+    const { createApp } = await import('./server/app.mjs');
+    server.middlewares.use(createApp());
+  },
+};
+
+export default defineConfig({
+  // The backend URL and publishable key are safe to put in browser code (row level security protects the
+  // data). `local run` and every Amplify deployment set them; nothing that grants service_role goes here.
+  define: {
+    'import.meta.env.AMPLIFY_BACKEND_URL': JSON.stringify(process.env.AMPLIFY_BACKEND_URL ?? ''),
+    'import.meta.env.AMPLIFY_BACKEND_PUBLISHABLE_KEY': JSON.stringify(process.env.AMPLIFY_BACKEND_PUBLISHABLE_KEY ?? ''),
+  },
+  // PREVIEW=1 builds one self-contained HTML file (fonts inlined) for sharing the look-and-feel preview.
+  plugins: process.env.PREVIEW ? [viteSingleFile()] : [devApi],
+});

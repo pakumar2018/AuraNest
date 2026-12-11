@@ -16,7 +16,7 @@ async function family() {
   const code = await mom.createInvite('parent');
   const dad = device(cloud, 'dad::dad');
   await dad.acceptInvite(code);
-  const anyaLogin = await mom.createKidLogin(), leoLogin = await mom.createKidLogin();
+  const anyaLogin = await mom.createKidLogin('anya.sunny'), leoLogin = await mom.createKidLogin('leo.sunny');
   const anya = device(cloud, anyaLogin.kidId), leo = device(cloud, leoLogin.kidId);
   await anya.openNest(anyaLogin.nestId); await leo.openNest(leoLogin.nestId);
 
@@ -82,7 +82,7 @@ test('invites are single-use, kids cannot invite, and a Nest holds 4', async () 
   await assert.rejects(stranger.acceptInvite(f.code), /not valid/);
   await assert.rejects(f.anya.createInvite('parent'), /Only parents/);
   await assert.rejects(f.mom.createInvite('parent'), /full/);
-  await assert.rejects(f.anya.createKidLogin(), /Only a parent/);
+  await assert.rejects(f.anya.createKidLogin('sneaky'), /Only a parent/);
 });
 
 test('the server stores no readable family content', async () => {
@@ -90,4 +90,77 @@ test('the server stores no readable family content', async () => {
   await f.mom.send('Event', { vis: 'family', data: { title: 'Pancake Saturday', at: '2026-12-14T09:00' } });
   const dump = JSON.stringify([...Object.values(f.cloud.tables)].map(t => [...t.values()]));
   for (const word of ['Pancake', 'Sunny Nest', 'Welcome to our Nest', 'Anya', '🦊']) assert.ok(!dump.includes(word), word + ' leaked');
+});
+
+// ---------- devices ----------
+test('a new device of an existing member can open nothing until one of their devices approves it', async () => {
+  const f = await family();
+  await f.dad.send('Message', { vis: 'parents', channel: 'parents', data: { text: 'Gift is in the garage' } });
+  await f.dad.send('Entry', { vis: 'me', kind: 'text', data: { title: 'Dad only' } });
+
+  // Someone signs in as Dad on a new laptop (password + MFA code are not enough).
+  const laptop = createNestService({ transport: f.cloud.server(f.dad.me.id), keystore: memoryKeystore(), deviceLabel: 'Laptop' });
+  const n = await laptop.openNest(f.mom.nest.id);
+  assert.equal(n.pending, true);
+  assert.deepEqual(n.keys, {});
+  await assert.rejects(laptop.list('Message'), /waiting for approval/);
+  await assert.rejects(laptop.createInvite('parent'), /waiting for approval/);
+
+  // Dad's phone sees it waiting and approves it.
+  const waiting = (await f.dad.myDevices()).filter(d => !d.approved);
+  assert.deepEqual(waiting.map(d => d.label), ['Laptop']);
+  await f.dad.approveDevice(waiting[0].deviceId);
+
+  await laptop.openNest(f.mom.nest.id);
+  assert.equal(laptop.nest.pending, undefined);
+  assert.ok((await texts(laptop)).includes('Gift is in the garage'));
+  assert.deepEqual(await texts(laptop, 'Entry'), ['Dad only'], '"Just me" entries come along too');
+  assert.ok((await f.dad.myDevices()).every(d => d.approved));
+});
+
+test('nobody can slip in a second member key, and approvals from anyone else are ignored', async () => {
+  const f = await family();
+  const dadAccount = f.cloud.server(f.dad.me.id);
+  await assert.rejects(dadAccount.create('Member', { nestId: f.mom.nest.id, role: 'parent', publicJwk: { x: 'evil', y: 'evil' }, payload: {}, readers: f.mom.nest.readers }), /Already a member key/);
+
+  const laptop = createNestService({ transport: dadAccount, keystore: memoryKeystore(), deviceLabel: 'Laptop' });
+  await laptop.openNest(f.mom.nest.id);
+  // Mom "approves" Dad's laptop with her own key: the laptop must not accept it.
+  const d = (await f.cloud.server(f.mom.me.id).list('Device', f.mom.nest.id)).find(x => x.label === 'Laptop');
+  const { grantDevice } = await import('../src/crypto/nest-crypto.js');
+  const fake = await grantDevice({ nestId: f.mom.nest.id, userId: f.dad.me.id, deviceId: d.deviceId, member: f.mom.me, devicePublicJwk: d.publicJwk });
+  const { nestId, ...fields } = fake;
+  await f.cloud.server(f.mom.me.id).create('DeviceGrant', { nestId, ...fields, readers: [f.dad.me.id] });
+  assert.equal((await laptop.openNest(f.mom.nest.id)).pending, true);
+});
+
+test('a removed device loses its approval', async () => {
+  const f = await family();
+  const laptop = createNestService({ transport: f.cloud.server(f.dad.me.id), keystore: memoryKeystore(), deviceLabel: 'Laptop' });
+  await laptop.openNest(f.mom.nest.id);
+  const id = (await f.dad.myDevices()).find(d => d.label === 'Laptop').deviceId;
+  await f.dad.approveDevice(id);
+  await f.dad.removeDevice(id);
+  assert.deepEqual((await f.dad.myDevices()).map(d => d.label), ['This device']);
+  await assert.rejects(f.dad.removeDevice((await f.dad.thisDevice()).deviceId), /using/);
+});
+
+test('a parent re-pairs a kid onto a new device', async () => {
+  const f = await family();
+  const leoId = f.leo.me.id;
+  const fresh = await f.mom.resetKidDevice(leoId);
+  assert.equal(fresh.username, 'leo.sunny');
+  // The new tablet becomes Leo's device, gets the Family key from a parent, and reads Family posts.
+  const tablet = createNestService({ transport: f.cloud.server(leoId), keystore: memoryKeystore() });
+  assert.equal((await tablet.openNest(f.mom.nest.id)).pending, undefined);
+  await f.mom.openNest(f.mom.nest.id);
+  await tablet.openNest(f.mom.nest.id);
+  assert.deepEqual(await texts(tablet), ['Welcome to our Nest!']);
+  await assert.rejects(f.anya.resetKidDevice(leoId), /Only a parent|waiting/);
+});
+
+test('kid usernames are checked and unique', async () => {
+  const f = await family();
+  await assert.rejects(f.dad.createKidLogin('Anya.Sunny'), /taken/);
+  await assert.rejects(f.dad.createKidLogin('a'), /Usernames are/);
 });

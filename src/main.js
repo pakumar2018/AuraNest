@@ -116,8 +116,9 @@ function welcome() {
       <div>🚫 No ads. No tracking. Ever.</div>
       <div>☁️ <span>Saved where <u>you</u> choose: Drive, Aura cloud or this device</span></div>
     </div>
-    <button class="btn primary block" data-go="google">Continue with Google</button>
-    <button class="btn block" data-go="email">Continue with email</button>
+    <button class="btn primary block" data-go="register">Create an account</button>
+    <button class="btn block" data-go="signin">Sign in</button>
+    <p class="muted small">Your name, email and a password. We’ll send a link to confirm your email.</p>
     <p class="muted small">Kids join with a picture + PIN that a parent sets up. No email needed.</p>
     <div class="or"><span>or</span></div>
     <button class="btn block trial-btn" data-go="trial">👀 Take a tour with a made-up family</button>
@@ -491,7 +492,7 @@ document.addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
   const d = t.dataset;
   if (doodle.click(t)) return;
-  if (d.go === 'google' || d.go === 'email') { toast('Sign-in opens when Aura Nest goes live. Take the tour meanwhile 👀'); return; }
+  if (d.go === 'register' || d.go === 'signin') { toast('Sign-in opens when Aura Nest goes live. Take the tour meanwhile 👀'); return; }
   if (d.go === 'switch') { $('#menu').classList.remove('hidden'); return; }
   if (d.go === 'trial') {
     t.disabled = true; t.textContent = 'Opening your Nest… 🔐';
