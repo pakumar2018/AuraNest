@@ -1,7 +1,15 @@
-// Aura Nest, look-and-feel preview. Everything here runs on made-up demo data in the browser:
-// no sign-in, no network, nothing saved. The real app wires these screens to Amplify (see amplify/).
+// Aura Nest. Parents create an account (name, email, password), confirm the email from a link, sign in, and
+// set up two-step sign-in before they continue (services/auth.js, Amplify Gen 3). Their Nest then opens through
+// the encrypted Nest service on the Gen 3 backend (services/gen3-transport.js).
+// "Take a tour" runs the same screens on a made-up family in the browser: no sign-in, nothing saved.
+import QRCode from 'qrcode';
 import { createDoodle } from './doodle.js';
 import { store, FAMILY, MESSAGES, ENTRIES, EVENTS, ANNOUNCE } from './data/store.js';
+import * as auth from './services/auth.js';
+import { backend } from './services/backend.js';
+import { createGen3Transport } from './services/gen3-transport.js';
+import { createNestService } from './services/nest-service.js';
+import { browserKeystore } from './services/keystore.js';
 
 // ---------- family data: comes from the encrypted Nest service (see data/store.js) ----------
 const who = id => FAMILY.find(m => m.id === id) || { id, name: 'Someone', face: '🐣', c: '#999', role: 'kid' };
@@ -109,7 +117,7 @@ const seasonPicker = () => `<div class="seasons">${SEASONS.map(([k, i, l]) => `<
 function welcome() {
   return `<div class="welcome">${snow(40, 3)}
     <div class="hero">${LOGO.replace('class="logo"', 'style="width:112px;height:112px;filter:drop-shadow(0 10px 24px #0006)"')}</div>
-    <h1>Aura Nest</h1>
+    <h1>Aura Nest</h1>${A.notice ? `<p class="notice" role="status">${esc(A.notice)}</p>` : ''}
     <p class="tag">Every family has an aura.<br>Aura Nest gives it a safe home.</p>
     <div class="promise">
       <div>🔐 <span>End-to-end encrypted. Even we can't read it.</span></div>
@@ -327,7 +335,7 @@ function nest() {
       <div class="mem"><span class="nm" style="font-size:15px">Kids see Family posts only</span><span class="chip fam">On</span></div>
       <div class="mem"><span class="nm" style="font-size:15px">Kids' journals visible to parents</span><span class="chip fam">Always</span></div>
       <div class="mem"><span class="nm" style="font-size:15px">AI Friend for kids</span><span class="chip me">Off</span></div></div>`}
-    <button class="btn block" data-go="welcome">${state.trial ? 'Exit trial' : 'Sign out'}</button>
+    ${state.trial ? '<button class="btn block" data-go="welcome">Exit trial</button>' : '<button class="btn block" data-auth="signout">Sign out</button>'}
   </div>`;
 }
 
@@ -466,13 +474,272 @@ function shrinkPhoto(file, max) {
   });
 }
 
+// ---------- sign-in ----------
+// Is this build connected to a backend? The shareable preview file (PREVIEW=1) isn't: it only has the tour.
+const live = (() => { try { backend(); return true; } catch { return false; } })();
+const A = { email: '', resendAt: 0, needsBackup: false, setup: null, user: null, notice: '' };
+// The password typed at sign-in, kept in memory only until two-step setup has used it (so it isn't asked twice).
+let setupPassword = null;
+const RESEND_WAIT = 60e3; // the backend sends one verification email per address per minute
+const isKidAccount = user => /@kids\.aura-nest\.invalid$/i.test(user?.email ?? '');
+const firstName = user => String(user?.name ?? '').trim().split(/\s+/)[0] || 'there';
+const lastName = user => String(user?.name ?? '').trim().split(/\s+/).slice(1).join(' ');
+const deviceLabel = () => {
+  const ua = navigator.userAgent;
+  const b = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Browser';
+  const os = /Windows/.test(ua) ? 'Windows' : /iPhone|iPad/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Mac OS/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : '';
+  return os ? `${b} on ${os}` : b;
+};
+
+const authFrame = (title, sub, body, after = '') => `<div class="welcome auth">${snow(30, 5)}
+    <div class="hero sm">${LOGO.replace('class="logo"', 'style="width:72px;height:72px;filter:drop-shadow(0 8px 20px #0006)"')}</div>
+    <h1>${title}</h1>${sub ? `<p class="tag">${sub}</p>` : ''}
+    ${A.notice ? `<p class="notice" role="status">${esc(A.notice)}</p>` : ''}
+    ${body ? `<div class="card authcard">${body}</div>` : ''}${after}
+  </div>`;
+const field = (label, attrs, hint = '') => `<label class="fld"><span>${label}</span><input ${attrs}>${hint ? `<small>${hint}</small>` : ''}</label>`;
+const errLine = '<p class="err" role="alert" hidden></p>';
+const codeInput = (name = 'code') => field('6-digit code', `name="${name}" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" required placeholder="123 456" class="code"`);
+
+const AUTH = {
+  loading: () => authFrame('Aura Nest', 'Checking sign-in…', ''),
+
+  register: () => authFrame('Create an account', 'For parents. Kids join later on a device you pair.', `
+    <form id="fRegister" class="authform" novalidate>
+      <div class="row2">${field('First name', 'name="first" autocomplete="given-name" maxlength="50" required')}${field('Last name', 'name="last" autocomplete="family-name" maxlength="50" required')}</div>
+      ${field('Email', `name="email" type="email" autocomplete="email" required value="${esc(A.email)}"`)}
+      ${field('Password', 'name="password" type="password" autocomplete="new-password" minlength="8" required', 'At least 8 characters.')}
+      ${errLine}<button class="btn primary block">Create my account</button>
+    </form>
+    <p class="small switch">Already have an account? <button class="link" data-go="signin">Sign in</button></p>`,
+    '<button class="link back" data-go="welcome">‹ Back</button>'),
+
+  checkEmail: () => {
+    const wait = Math.max(0, Math.ceil((A.resendAt - Date.now()) / 1000));
+    return authFrame('Check your email', '', `
+      <p class="big">📬 We sent a link to <b>${esc(A.email)}</b>.</p>
+      <p class="muted">Open it to confirm your email, then sign in here and set up two-step sign-in.</p>
+      ${errLine}<button class="btn block" id="resendBtn" data-auth="resend" ${wait ? 'disabled' : ''}>${wait ? `Send it again in ${wait}s` : 'Send it again'}</button>
+      <p class="small muted" style="margin-top:10px">Nothing yet? Look in your spam folder.</p>
+      <p class="small switch">Already confirmed? <button class="link" data-go="signin">Sign in</button> · <button class="link" data-go="register">Use another email</button></p>`);
+  },
+
+  signin: () => authFrame('Sign in', 'Welcome back to your Nest.', `
+    <form id="fSignin" class="authform" novalidate>
+      ${field('Email', `name="email" type="email" autocomplete="username" required value="${esc(A.email)}"`)}
+      ${field('Password', 'name="password" type="password" autocomplete="current-password" required')}
+      ${errLine}<button class="btn primary block">Sign in</button>
+    </form>
+    <p class="small switch">New here? <button class="link" data-go="register">Create an account</button></p>`,
+    '<button class="link back" data-go="welcome">‹ Back</button>'),
+
+  code: () => authFrame('Two-step sign-in', A.needsBackup ? 'Use one of the backup codes you saved.' : 'Open your authenticator app and type the code for Aura Nest.', A.needsBackup ? `
+    <form id="fBackup" class="authform" novalidate>
+      ${field('Backup code', 'name="code" autocomplete="off" autocapitalize="off" spellcheck="false" required class="code"', 'Each backup code works once.')}
+      ${errLine}<button class="btn primary block">Sign in</button>
+    </form>
+    <p class="small switch"><button class="link" data-auth="useApp">Use my authenticator app instead</button></p>` : `
+    <form id="fCode" class="authform" novalidate>
+      ${codeInput()}
+      <label class="check"><input type="checkbox" name="trust"> Trust this device, so it asks less often</label>
+      ${errLine}<button class="btn primary block">Continue</button>
+    </form>
+    <p class="small switch">Lost your phone? <button class="link" data-auth="useBackup">Use a backup code</button></p>`,
+    '<button class="link back" data-go="signin">‹ Back</button>'),
+
+  mfaSetup: () => {
+    const s = A.setup ?? { step: 'password' };
+    const out = '<button class="link back" data-auth="signout">Sign out</button>';
+    if (s.step === 'password') return authFrame('Protect your Nest', 'Parents use two-step sign-in, so a stolen password alone can’t open your family’s Nest.', `
+      <form id="fSetupPassword" class="authform" novalidate>
+        ${field('Your password', 'name="password" type="password" autocomplete="current-password" required', 'To confirm it’s you.')}
+        ${errLine}<button class="btn primary block">Set up two-step sign-in</button>
+      </form>`, out);
+    if (s.step === 'scan') return authFrame('Scan this code', 'Use an authenticator app on your phone, like Google Authenticator, Microsoft Authenticator or 1Password.', `
+      <div class="qr">${s.qrSvg}</div>
+      <details class="small"><summary>Can’t scan it? Type this key instead</summary><p class="secret">${esc(s.secret.replace(/(.{4})/g, '$1 ').trim())}</p></details>
+      <form id="fSetupCode" class="authform" novalidate>
+        ${codeInput()}${errLine}<button class="btn primary block">Turn on two-step sign-in</button>
+      </form>`, out);
+    return authFrame('Save your backup codes', 'If you lose your phone, each of these lets you sign in once. This is the only time we show them.', `
+      <ol class="backup">${s.backupCodes.map(c => `<li>${esc(c)}</li>`).join('')}</ol>
+      <div class="row2"><button class="btn" data-auth="copyCodes">📋 Copy</button><button class="btn" data-auth="saveCodes">⬇️ Download</button></div>
+      <label class="check"><input type="checkbox" id="codesSaved"> I’ve saved my backup codes somewhere safe</label>
+      ${errLine}<button class="btn primary block" data-auth="codesDone" id="codesDone" disabled>Continue to my Nest</button>`);
+  },
+
+  startNest: () => authFrame(`Hi ${esc(firstName(A.user))}!`, 'Let’s make your family’s Nest. You can invite your partner and add kids next.', `
+    <form id="fStartNest" class="authform" novalidate>
+      ${field('Name your Nest', `name="name" maxlength="40" required value="${esc(lastName(A.user) ? `The ${lastName(A.user)} Nest` : 'Our Nest')}"`)}
+      ${errLine}<button class="btn primary block">🔐 Create our Nest</button>
+    </form>`, '<button class="link back" data-auth="signout">Sign out</button>'),
+
+  pending: () => authFrame('Approve this device', 'Your Nest is already open on another device of yours. Approve this one there (My Nest › Devices), then check again.', `
+    ${errLine}<button class="btn primary block" data-auth="retryNest">Check again</button>`, '<button class="link back" data-auth="signout">Sign out</button>'),
+};
+
+function go(screen, { notice = '' } = {}) { A.notice = notice; state.screen = screen; render(); scrollTo(0, 0); }
+function showErr(scope, msg) { const p = scope?.querySelector('.err') ?? $('.authcard .err'); if (p) { p.textContent = msg; p.hidden = !msg; } else toast(msg); }
+
+// Runs a form's or button's action with its button busy and any problem shown in the card.
+async function busy(el, fn) {
+  const btn = el.tagName === 'FORM' ? el.querySelector('button.primary') : el, scope = el.closest('.authcard') ?? el;
+  const label = btn?.innerHTML;
+  showErr(scope, '');
+  if (btn) { btn.disabled = true; btn.innerHTML = 'One moment…'; }
+  try { await fn(); }
+  catch (e) { if (scope.isConnected) showErr(scope, e.message); else toast(e.message); }
+  finally { if (btn?.isConnected) { btn.disabled = false; btn.innerHTML = label; } }
+}
+
+const FORMS = {
+  async fRegister(f) {
+    const v = Object.fromEntries(new FormData(f));
+    if (!v.first.trim() || !v.last.trim()) throw new Error('Please enter your first and last name.');
+    if (!/^\S+@\S+\.\S+$/.test(v.email.trim())) throw new Error('That email doesn’t look right.');
+    if (v.password.length < 8) throw new Error('Use at least 8 characters for your password.');
+    const { checkEmail } = await auth.register({ firstName: v.first, lastName: v.last, email: v.email, password: v.password });
+    A.email = checkEmail; A.resendAt = Date.now() + RESEND_WAIT;
+    go('checkEmail');
+  },
+  async fSignin(f) {
+    const v = Object.fromEntries(new FormData(f));
+    A.email = v.email.trim();
+    if (!A.email || !v.password) throw new Error('Please enter your email and password.');
+    let r;
+    try { r = await auth.signIn(A.email, v.password); }
+    catch (e) {
+      // Not confirmed yet: the backend has just sent a new link.
+      if (e.code === 'EMAIL_NOT_VERIFIED') { A.resendAt = Date.now() + RESEND_WAIT; go('checkEmail', { notice: 'Please confirm your email first. We’ve sent you a new link.' }); return; }
+      throw e;
+    }
+    setupPassword = v.password;
+    if (r.needsCode) { A.needsBackup = false; go('code'); return; }
+    await afterSignIn();
+  },
+  async fCode(f) {
+    const v = Object.fromEntries(new FormData(f));
+    const code = v.code.replace(/\s/g, '');
+    if (!/^\d{6}$/.test(code)) throw new Error('Type the 6 numbers your app shows.');
+    await auth.enterCode(code, { trustDevice: !!v.trust });
+    setupPassword = null;
+    await afterSignIn();
+  },
+  async fBackup(f) {
+    const code = String(new FormData(f).get('code')).trim();
+    if (!code) throw new Error('Type one of your backup codes.');
+    await auth.enterBackupCode(code);
+    setupPassword = null;
+    await afterSignIn({ notice: 'Signed in with a backup code. That code won’t work again.' });
+  },
+  async fSetupPassword(f) {
+    const password = String(new FormData(f).get('password'));
+    if (!password) throw new Error('Please enter your password.');
+    await beginSetup(password);
+  },
+  async fSetupCode(f) {
+    const code = String(new FormData(f).get('code')).replace(/\s/g, '');
+    if (!/^\d{6}$/.test(code)) throw new Error('Type the 6 numbers your app shows.');
+    await auth.finishMfaSetup(code);
+    A.setup = { step: 'codes', backupCodes: A.setup.backupCodes };
+    go('mfaSetup');
+  },
+  async fStartNest(f) {
+    const name = String(new FormData(f).get('name')).trim();
+    if (!name) throw new Error('Give your Nest a name.');
+    const svc = await nestService();
+    await svc.createNest({ name, profile: { name: firstName(A.user), face: '🦊', c: '#D94F5C', on: true } });
+    await enterNest(svc);
+  },
+};
+
+async function beginSetup(password) {
+  try {
+    const { qrLink, backupCodes } = await auth.startMfaSetup(password);
+    const secret = new URL(qrLink).searchParams.get('secret') ?? '';
+    A.setup = { step: 'scan', backupCodes, secret, qrSvg: await QRCode.toString(qrLink, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }) };
+    go('mfaSetup');
+  } finally { setupPassword = null; }
+}
+
+// Signed in (and past the code step, if there was one): parents without two-step sign-in set it up first.
+async function afterSignIn({ notice = '' } = {}) {
+  const user = await auth.currentUser();
+  if (!user) { setupPassword = null; go('signin', { notice: 'Please sign in.' }); return; }
+  A.user = user;
+  if (!isKidAccount(user) && user.twoFactorEnabled !== true) {
+    if (setupPassword) { const p = setupPassword; A.setup = { step: 'password' }; state.screen = 'mfaSetup'; await beginSetup(p); }
+    else { A.setup = { step: 'password' }; go('mfaSetup'); }
+    return;
+  }
+  setupPassword = null;
+  await openMyNest(notice);
+}
+
+let liveService = null;
+async function nestService() {
+  return (liveService ??= createNestService({ transport: await createGen3Transport({ backend: backend() }), keystore: browserKeystore, deviceLabel: deviceLabel() }));
+}
+async function openMyNest(notice = '') {
+  const svc = await nestService();
+  const [nestId] = await svc.myNests();
+  if (!nestId) { go('startNest', { notice }); return; }
+  await svc.openNest(nestId);
+  if (svc.nest.pending) { go('pending'); return; }
+  await enterNest(svc, notice);
+}
+async function enterNest(svc, notice = '') {
+  await store.attach(svc);
+  Object.assign(state, { trial: false, me: svc.me.id, screen: 'app', tab: 'home', chat: 'family', jfilter: 'all', game: null });
+  render(); scrollTo(0, 0);
+  toast(notice || `Welcome to ${NEST_NAME()} 🔐`);
+}
+
+async function signOut() {
+  try { await auth.logOut(); } catch (e) { toast(e.message); return; }
+  location.replace('/'); // a fresh page: nothing of this account stays in memory
+}
+
+async function authAction(t) {
+  const a = t.dataset.auth;
+  if (a === 'resend') return busy(t, async () => {
+    await auth.resendVerification(A.email);
+    A.resendAt = Date.now() + RESEND_WAIT; go('checkEmail', { notice: 'Sent. The newest link is the one to use.' });
+  });
+  if (a === 'useBackup' || a === 'useApp') { A.needsBackup = a === 'useBackup'; go('code'); return; }
+  if (a === 'copyCodes') { navigator.clipboard?.writeText(A.setup.backupCodes.join('\n')).then(() => toast('Copied')).catch(() => toast('Couldn’t copy. Write them down instead.')); return; }
+  if (a === 'saveCodes') {
+    const url = URL.createObjectURL(new Blob([`Aura Nest backup codes for ${A.user?.email ?? 'your account'}\nEach one signs you in once.\n\n${A.setup.backupCodes.join('\n')}\n`], { type: 'text/plain' }));
+    Object.assign(document.createElement('a'), { href: url, download: 'aura-nest-backup-codes.txt' }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000); return;
+  }
+  if (a === 'codesDone') return busy(t, async () => { A.setup = null; await afterSignIn({ notice: 'Two-step sign-in is on 🔐' }); });
+  if (a === 'retryNest') return busy(t, async () => { liveService = null; await openMyNest(); });
+  if (a === 'signout') return signOut();
+}
+
+// On load: finish a sign-in from an emailed link, or pick up a session from before.
+async function boot() {
+  if (!live) { render(); return; }
+  state.screen = 'loading'; render();
+  try {
+    const problem = auth.linkProblem(), confirmed = auth.justConfirmed();
+    const user = await auth.currentUser();
+    if (user) return await afterSignIn();
+    if (problem) { go('signin', { notice: problem }); return; }
+    if (confirmed) { go('signin', { notice: 'Your email is confirmed 🎉 Sign in to continue.' }); return; }
+  } catch (e) { A.notice = e.message; }
+  state.screen = 'welcome'; render();
+}
+
 // ---------- shell ----------
 const TABS = [['home', '🏡', 'Home'], ['chat', '💬', 'Chat'], ['calls', '📞', 'Calls'], ['journal', '📒', 'Journal'], ['board', '📅', 'Board'], ['play', '🎨', 'Play']];
 const TITLES = { get home() { return NEST_NAME(); }, chat: 'Chat', calls: 'Calls', journal: 'Journal', board: 'Family Board', play: 'Play', nest: 'My Nest' };
 function render() {
   document.body.dataset.season = season();
-  document.body.classList.toggle('kid', state.screen !== 'welcome' && isKid());
+  document.body.classList.toggle('kid', state.screen === 'app' && isKid());
   if (state.screen === 'welcome') { $('#app').innerHTML = welcome(); return; }
+  if (AUTH[state.screen]) { $('#app').innerHTML = AUTH[state.screen](); $('.authcard input:not([type=checkbox])')?.focus(); return; }
   const me = who(state.me);
   const view = { home, chat, calls, journal, board, play, nest }[state.tab]();
   $('#app').innerHTML = `<div class="shell">
@@ -492,7 +759,11 @@ document.addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
   const d = t.dataset;
   if (doodle.click(t)) return;
-  if (d.go === 'register' || d.go === 'signin') { toast('Sign-in opens when Aura Nest goes live. Take the tour meanwhile 👀'); return; }
+  if (d.go === 'register' || d.go === 'signin') {
+    if (!live) { toast('Sign-in opens when Aura Nest goes live. Take the tour meanwhile 👀'); return; }
+    A.needsBackup = false; go(d.go); return;
+  }
+  if (d.auth) { authAction(t); return; }
   if (d.go === 'switch') { $('#menu').classList.remove('hidden'); return; }
   if (d.go === 'trial') {
     t.disabled = true; t.textContent = 'Opening your Nest… 🔐';
@@ -500,7 +771,7 @@ document.addEventListener('click', e => {
       .catch(err => { t.disabled = false; t.textContent = 'Try again'; toast(err.message); });
     return;
   }
-  if (d.go === 'welcome') { doodle.reset(); state.trial = false; state.screen = 'welcome'; state.tab = 'home'; state.game = null; render(); scrollTo(0, 0); return; }
+  if (d.go === 'welcome') { doodle.reset(); A.notice = ''; state.trial = false; state.screen = 'welcome'; state.tab = 'home'; state.game = null; render(); scrollTo(0, 0); return; }
   if (t.id === 'meBtn') { $('#menu').classList.toggle('hidden'); return; }
   if (d.face) { saveProfile({ face: d.face, photo: null }); return; }
   if (d.col && t.closest('.colors')) { saveProfile({ c: d.col }); return; }
@@ -525,9 +796,11 @@ document.addEventListener('click', e => {
   if ('reset' in d) { state.ttt = Array(9).fill(''); render(); return; }
 });
 document.addEventListener('change', async e => {
+  if (e.target.id === 'codesSaved') { $('#codesDone').disabled = !e.target.checked; return; }
   if (e.target.id === 'profPhoto' && e.target.files[0]) { try { saveProfile({ photo: await squarePhoto(e.target.files[0], 240) }); } catch (err) { toast(err.message); } return; }
   if (e.target.id === 'profName') { const v = e.target.value.trim(); if (v) saveProfile({ name: v }); return; } if (e.target.name === 'st') { state.store = e.target.value; toast('Storage choice saved'); } });
 document.addEventListener('submit', e => {
+  if (FORMS[e.target.id]) { e.preventDefault(); busy(e.target, () => FORMS[e.target.id](e.target)); return; }
   if (e.target.id === 'dgGuess') { e.preventDefault(); doodle.submit(e.target); return; }
   if (e.target.id !== 'send') return; e.preventDefault();
   const v = $('#msgIn').value.trim(); if (!v) return;
@@ -546,4 +819,10 @@ store.onChange(() => {
   if (typed && $('#msgIn')) { $('#msgIn').value = typed; if (focused) $('#msgIn').focus(); }
 });
 const doodle = createDoodle({ FAMILY, who, state, av, esc, toast, render });
-render();
+// The resend button counts down while "Check your email" is on screen.
+setInterval(() => {
+  const b = $('#resendBtn'); if (!b) return;
+  const wait = Math.max(0, Math.ceil((A.resendAt - Date.now()) / 1000));
+  b.disabled = wait > 0; if (!b.textContent.startsWith('One moment')) b.textContent = wait ? `Send it again in ${wait}s` : 'Send it again';
+}, 1000);
+boot();

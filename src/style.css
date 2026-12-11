@@ -363,3 +363,34 @@ body[data-season="spring"] .chip.par, body[data-season="summer"] .chip.par, body
 .colors { display: flex; gap: 8px; flex-wrap: wrap; }
 .colors button { width: 32px; height: 32px; border-radius: 50%; border: 3px solid white; box-shadow: 0 0 0 2px var(--line); }
 .colors button.on { box-shadow: 0 0 0 3px var(--ink); }
+
+/* ---------- sign-in screens (on the welcome sky) ---------- */
+.welcome.auth { justify-content: flex-start; padding-top: calc(28px + env(safe-area-inset-top)); }
+.welcome .hero.sm { width: auto; }
+.welcome.auth h1 { font-size: 32px; }
+.welcome.auth .tag { font-size: 17px; max-width: 420px; margin: 0 auto; }
+.authcard { width: min(440px, 100%); margin: 4px auto 0; text-align: left; color: var(--ink); }
+.authcard .muted { color: var(--ink-2); }
+.authcard p { margin: 0 0 10px; }
+.authcard .big { font: 600 17px/1.4 var(--head); }
+.authform { display: grid; gap: 12px; }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.fld { display: grid; gap: 4px; font: 600 14px var(--head); }
+.fld input { width: 100%; padding: 11px 13px; border-radius: 14px; border: 2px solid var(--line); background: white; font: 600 16px var(--body); outline: none; }
+.fld input:focus { border-color: var(--coral); }
+.fld input.code { font: 700 22px ui-monospace, Menlo, monospace; letter-spacing: .18em; text-align: center; }
+.fld small { font: 600 12px var(--body); color: var(--ink-2); }
+.check { display: flex; gap: 8px; align-items: center; font-weight: 700; font-size: 14px; margin: 10px 0; }
+.check input { accent-color: var(--coral); width: 18px; height: 18px; flex: none; }
+.err { margin: 0; padding: 8px 12px; border-radius: 12px; background: var(--peach); color: #A3313C; font-weight: 700; font-size: 14px; }
+.notice { width: min(440px, 100%); margin: 0 auto; padding: 8px 12px; border-radius: 12px; background: #ffffff1f; border: 1.5px solid #ffffff3a; font-weight: 700; font-size: 14px; }
+.switch { margin: 12px 0 0 !important; text-align: center; color: var(--ink-2); }
+.welcome .link.back { color: #FFD9A8; align-self: center; }
+.btn:disabled { opacity: .55; cursor: default; }
+.qr { width: min(220px, 70%); margin: 4px auto 10px; padding: 8px; background: white; border-radius: 16px; border: 2px solid var(--line); }
+.qr svg { display: block; width: 100%; height: auto; }
+.authcard details { margin-bottom: 12px; color: var(--ink-2); font-weight: 700; }
+.authcard summary { cursor: pointer; }
+.secret { margin: 8px 0 0 !important; font: 700 15px/1.5 ui-monospace, Menlo, monospace; word-break: break-all; color: var(--ink); background: #ECEFF8; border-radius: 12px; padding: 8px 10px; }
+.backup { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; margin: 0 0 12px; padding: 12px 12px 12px 34px; background: #ECEFF8; border-radius: 16px; font: 700 15px ui-monospace, Menlo, monospace; }
+.backup li::marker { color: var(--ink-2); font-size: 12px; }

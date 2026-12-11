@@ -57,7 +57,7 @@ export const store = {
     const mom = dev('mom::mom'), dad = dev('dad::dad');
     await mom.createNest({ name: 'The Sunny Nest', profile: { name: 'Mom', face: '🦊', c: '#D94F5C', on: true } });
     await dad.acceptInvite(await mom.createInvite('parent'));
-    const a = await mom.createKidLogin(), l = await mom.createKidLogin();
+    const a = await mom.createKidLogin('anya.sunny'), l = await mom.createKidLogin('leo.sunny');
     const anya = dev(a.kidId), leo = dev(l.kidId);
     await anya.openNest(a.nestId); await leo.openNest(l.nestId); await mom.openNest(mom.nest.id);
     for (const d of [dad, anya, leo]) await d.openNest(mom.nest.id);

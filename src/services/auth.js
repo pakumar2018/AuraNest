@@ -22,7 +22,8 @@ const friendly = error => error.status === 0
   ? 'Can’t reach Aura Nest right now. Check your connection.'
   : MESSAGES[error.code] ?? error.message ?? 'Something went wrong. Please try again.';
 const check = ({ data, error }) => { if (error) { const e = new Error(friendly(error)); e.code = error.code; throw e; } return data; };
-const home = () => `${location.origin}/`;
+// The emailed link confirms the address and comes back here (it doesn't sign the person in: they sign in next).
+const confirmedPage = () => `${location.origin}/?confirmed=1`;
 const MAX_NAME = 50;
 
 export async function currentUser() {
@@ -32,24 +33,31 @@ export async function currentUser() {
 
 // ---------- registering ----------
 // First name, last name, email and password. No session yet: the backend emails a link, and opening it
-// confirms the address and signs the person in on this site.
+// confirms the address and opens this site's sign-in (see justConfirmed).
 // The name is kept with the account (it isn't end-to-end encrypted); everything inside a Nest is.
 export async function register({ firstName, lastName, email, password }) {
   const first = String(firstName ?? '').trim(), last = String(lastName ?? '').trim();
   if (!first || !last) throw new Error('Please enter your first and last name.');
   if (first.length > MAX_NAME || last.length > MAX_NAME) throw new Error(`Names can be up to ${MAX_NAME} characters.`);
-  check(await backend().auth.signUp.email({ email: email.trim(), password, name: `${first} ${last}`, callbackURL: home() }));
+  check(await backend().auth.signUp.email({ email: email.trim(), password, name: `${first} ${last}`, callbackURL: confirmedPage() }));
   // With verification on, the answer is the same for a new and an existing address (so nobody can
   // check who has an account): "check your email" either way.
   return { checkEmail: email.trim() };
 }
 
 export async function resendVerification(email) {
-  check(await backend().auth.resendVerificationEmail({ email: email.trim(), callbackURL: home() }));
+  check(await backend().auth.resendVerificationEmail({ email: email.trim(), callbackURL: confirmedPage() }));
 }
 
-// After the emailed link the person lands back on this site's root, where the client (created on load)
-// finishes the sign-in. Call this once on load to show any problem with the link.
+// After the emailed link the person lands back on this site's root with ?confirmed=1. Call these once on load:
+// justConfirmed() says the link worked (and tidies the address bar), linkProblem() shows any problem with it.
+export function justConfirmed() {
+  const url = new URL(location.href);
+  if (!url.searchParams.has('confirmed')) return false;
+  url.searchParams.delete('confirmed');
+  history.replaceState(null, '', url.pathname + url.search + url.hash);
+  return true;
+}
 export function linkProblem() {
   const { error } = backend().auth.getRedirectResult?.() ?? {};
   return error ? friendly(error) : null;
