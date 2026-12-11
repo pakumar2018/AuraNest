@@ -20,7 +20,8 @@ export async function hashInviteCode(code) {
 
 /**
  * transport: { me(): userId, create(model, rec), update(model, rec), remove(model, id), get(model, id),
- *              list(model, nestId), listMine(model), subscribe(model, nestId, cb) -> unsubscribe, call(name, args) }
+ *              list(model, nestId), listMine(model), subscribe(model, nestId, cb) -> unsubscribe, call(name, args),
+ *              kids(nestId) -> [{ kidId, username }] (the kids' sign-ins a parent can see) }
  * keystore:  { get(key), set(key, value), delete?(key) }  (IndexedDB in the browser, a Map in tests)
  * deviceLabel: a short, generic name for this device ("Chrome on Windows"), shown in the device list.
  */
@@ -218,6 +219,17 @@ export function createNestService({ transport, keystore, deviceLabel = 'This dev
     async createKidLogin(username) { ready(); return transport.call('createKidLogin', { nestId: S.nest.id, username }); },
     // A kid's device was lost or replaced: a fresh sign-in to pair onto the new device. The old one stops working.
     async resetKidDevice(kidId) { ready(); return transport.call('resetKidDevice', { nestId: S.nest.id, kidId }); },
+    // Parents: the Nest's kids by username, and whether each has a device set up (a member key) right now.
+    // A kid whose device was reset shows as not set up until the new device is paired.
+    async kids() {
+      if (S.me?.role !== 'parent') return [];
+      const keyed = new Set((await transport.list('Member', S.nest.id)).map(m => m.owner));
+      return (await transport.kids(S.nest.id)).map(k => ({ ...k, paired: keyed.has(k.kidId),
+        name: S.nest.members.find(m => m.id === k.kidId)?.profile?.name ?? null }));
+    },
+    // How many members have published a key: a parent's device re-opens the Nest when this changes, to hand
+    // the Nest keys to whoever just joined.
+    async memberCount() { return (await transport.list('Member', S.nest.id)).length; },
     shareKeys,
     async refresh() { return load(S.nest.id); },
 

@@ -159,6 +159,18 @@ test('a parent re-pairs a kid onto a new device', async () => {
   await assert.rejects(f.anya.resetKidDevice(leoId), /Only a parent|waiting/);
 });
 
+test('parents see their kids and whether each device is set up', async () => {
+  const f = await family();
+  await f.mom.refresh();
+  const before = await f.mom.kids();
+  assert.deepEqual(before.map(k => [k.username, k.paired, k.name]), [['anya.sunny', true, 'Anya'], ['leo.sunny', true, 'Leo']]);
+  assert.deepEqual(await f.anya.kids(), [], 'kids get no list');
+  const count = await f.mom.memberCount();
+  await f.mom.resetKidDevice(f.leo.me.id);
+  assert.equal(await f.mom.memberCount(), count - 1);
+  assert.deepEqual((await f.dad.kids()).map(k => [k.username, k.paired]), [['anya.sunny', true], ['leo.sunny', false]]);
+});
+
 test('kid usernames are checked and unique', async () => {
   const f = await family();
   await assert.rejects(f.dad.createKidLogin('Anya.Sunny'), /taken/);

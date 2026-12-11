@@ -51,6 +51,12 @@ export function createMemoryCloud() {
       async get(model, id) { const r = t(model).get(id); return r && canRead(r, who) ? clone(r) : null; },
       async list(model, nestId) { return [...t(model).values()].filter(r => r.nestId === nestId && canRead(r, who)).map(clone); },
       async listMine(model) { return [...t(model).values()].filter(r => canRead(r, who)).map(clone); },
+      async kids(nestId) {
+        const n = t('Nest').get(nestId);
+        if (!n?.readers.includes(who)) return [];
+        return [...kids.entries()].filter(([, k]) => k.nestId === nestId && (n.parents.includes(who) || k.kidId === who))
+          .map(([username, k]) => ({ kidId: k.kidId, username }));
+      },
       subscribe(model, nestId, cb) { const s = { model, nestId, cb, who }; subs.push(s); return () => subs.splice(subs.indexOf(s), 1); },
       async call(name, args) {
         if (name === 'acceptInvite') {

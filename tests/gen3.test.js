@@ -37,6 +37,17 @@ test('the transport creates, reads, lists and updates through the Data API', asy
   assert.deepEqual((await t.listMine('Nest')).map(n => n.id), [nest.id]);
 });
 
+test('the transport lists a Nest\'s kids from dependents', async () => {
+  const api = createFakeDataApi();
+  for (const row of [
+    { kid_id: 'k1', username: 'anya.sunny', nest_id: 'n1', parent_id: 'mom', created_at: '1' },
+    { kid_id: 'k2', username: 'leo.sunny', nest_id: 'n1', parent_id: 'mom', created_at: '2' },
+    { kid_id: 'k3', username: 'other.kid', nest_id: 'n2', parent_id: 'x', created_at: '3' },
+  ]) await api.from('dependents').insert(row);
+  const t = await createGen3Transport({ backend: fakeBackend(api, 'mom') });
+  assert.deepEqual(await t.kids('n1'), [{ kidId: 'k1', username: 'anya.sunny' }, { kidId: 'k2', username: 'leo.sunny' }]);
+});
+
 test('subscribe delivers only records newer than when it started', async () => {
   const api = createFakeDataApi({ defaults: { records: { owner_id: 'mom', fields: {} } } });
   const t = await createGen3Transport({ backend: fakeBackend(api, 'mom'), pollMs: 10 });

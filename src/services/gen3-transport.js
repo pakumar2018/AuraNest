@@ -94,6 +94,12 @@ export async function createGen3Transport({ backend, apiBase = '', fetchImpl = g
       return () => { stopped = true; clearTimeout(timer); };
     },
 
+    // Kids' sign-ins in a Nest (public.dependents: its parents and the kid can read them).
+    async kids(nestId) {
+      return check(await backend.from('dependents').select('kid_id, username').eq('nest_id', nestId).order('created_at'))
+        .map(r => ({ kidId: r.kid_id, username: r.username }));
+    },
+
     // Server-side actions (server/): invites, kids' sign-ins and AI.
     async call(name, args) {
       const { data: { session: s } = {} } = await backend.auth.getSession();

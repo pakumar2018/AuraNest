@@ -127,7 +127,7 @@ function welcome() {
     <button class="btn primary block" data-go="register">Create an account</button>
     <button class="btn block" data-go="signin">Sign in</button>
     <p class="muted small">Your name, email and a password. We’ll send a link to confirm your email.</p>
-    <p class="muted small">Kids join with a picture + PIN that a parent sets up. No email needed.</p>
+    <p class="muted small">Kids sign in with a username and passphrase on a device a parent set up. No email needed. <button class="link kidlink" data-go="kid">Kid sign-in</button></p>
     <div class="or"><span>or</span></div>
     <button class="btn block trial-btn" data-go="trial">👀 Take a tour with a made-up family</button>
     <p class="muted small">Trial mode: meet The Sunny Nest. Nothing is saved or sent.</p>
@@ -322,8 +322,10 @@ function nest() {
     <div class="card" style="text-align:center">${LOGO.replace('class="logo"', 'style="width:72px;height:72px"')}<h2>${NEST_NAME()}</h2><p class="muted small" style="margin:4px 0 0">${FAMILY.length} of 4 members</p></div>
     <div class="card"><h3 style="font-size:17px;margin-bottom:4px">Members</h3>
       ${FAMILY.map(m => `<div class="mem">${av(m)}<span class="nm">${m.name}${m.age ? ` <span class="muted small">(${m.age})</span>` : ''}</span><span class="chip ${m.role === 'parent' ? 'par' : 'fam'}">${m.role === 'parent' ? 'Parent' : 'Kid'}</span></div>`).join('')}
-      ${isKid() ? '' : '<button class="btn block" style="margin-top:10px" data-soon>＋ Invite (Nest is full at 4)</button>'}
+      ${isKid() ? '' : familyButtons()}
     </div>
+    ${isKid() ? '' : kidsCard()}
+    ${devicesCard()}
     ${isKid() ? '' : `<div class="card"><h3 style="font-size:17px;margin-bottom:10px">Where your Nest is saved</h3><div class="store">
       ${[['drive', '🟢', 'My Google Drive', 'In an "Aura Nest" folder you own. Aura only sees files it made.'], ['cloud', '🔐', 'Aura Private Cloud', 'Private AWS storage, just for your Nest.'], ['device', '📱', 'This device only', 'Most private. Remember to back up.']]
         .map(([k, i, t, s]) => `<label><input type="radio" name="st" value="${k}" ${state.store === k ? 'checked' : ''}><span class="ic">${i}</span><span><b>${t}</b><br><span class="muted small">${s}</span></span></label>`).join('')}
@@ -477,7 +479,7 @@ function shrinkPhoto(file, max) {
 // ---------- sign-in ----------
 // Is this build connected to a backend? The shareable preview file (PREVIEW=1) isn't: it only has the tour.
 const live = (() => { try { backend(); return true; } catch { return false; } })();
-const A = { email: '', resendAt: 0, needsBackup: false, setup: null, user: null, notice: '' };
+const A = { email: '', resendAt: 0, needsBackup: false, setup: null, user: null, notice: '', paired: [] };
 // The password typed at sign-in, kept in memory only until two-step setup has used it (so it isn't asked twice).
 let setupPassword = null;
 const RESEND_WAIT = 60e3; // the backend sends one verification email per address per minute
@@ -572,18 +574,54 @@ const AUTH = {
     <form id="fStartNest" class="authform" novalidate>
       ${field('Name your Nest', `name="name" maxlength="40" required value="${esc(lastName(A.user) ? `The ${lastName(A.user)} Nest` : 'Our Nest')}"`)}
       ${errLine}<button class="btn primary block">🔐 Create our Nest</button>
-    </form>`, '<button class="link back" data-auth="signout">Sign out</button>'),
+    </form>
+    <p class="small switch">Did the other parent invite you? <button class="link" data-go="join">Join with a code</button></p>`, '<button class="link back" data-auth="signout">Sign out</button>'),
 
-  pending: () => authFrame('Approve this device', 'Your Nest is already open on another device of yours. Approve this one there (My Nest › Devices), then check again.', `
-    ${errLine}<button class="btn primary block" data-auth="retryNest">Check again</button>`, '<button class="link back" data-auth="signout">Sign out</button>'),
+  join: () => authFrame('Join with a code', 'Type the 6-word invite code the other parent gave you. It works once, for 48 hours.', `
+    <form id="fJoin" class="authform" novalidate>
+      ${field('Invite code', 'name="code" autocomplete="off" autocapitalize="off" spellcheck="false" required placeholder="maple otter cocoa snowy pine robin"')}
+      ${errLine}<button class="btn primary block">Join the Nest</button>
+    </form>`, '<button class="link back" data-go="startNest">‹ Back</button>'),
+
+  pending: () => authFrame('Waiting for approval', 'Waiting for approval from your other device.', `
+    <p class="muted">On a device where you’re already signed in, open <b>My Nest › My devices</b> and tap <b>Approve</b>. This page checks by itself.</p>
+    ${errLine}<button class="btn block" data-auth="retryNest">Check now</button>`, '<button class="link back" data-auth="signout">Sign out</button>'),
+
+  keysPending: () => authFrame('Almost there', isKidAccount(A.user)
+    ? 'Ask a parent to open Aura Nest on their phone. Your Nest unlocks here as soon as they do.'
+    : 'Ask the parent who invited you to open Aura Nest. Your Nest unlocks here as soon as they do.', `
+    <p class="muted">🔐 Your Nest’s keys come from their device, so nobody else, not even Aura Nest, can read your family’s things. This page checks by itself.</p>
+    ${errLine}<button class="btn block" data-auth="retryNest">Check now</button>`, '<button class="link back" data-auth="signout">Sign out</button>'),
+
+  kidSignin: () => authFrame('Kid sign-in', 'Type your username and your secret passphrase.', `
+    ${A.paired.length > 1 ? `<div class="kidchips">${A.paired.map(u => `<button type="button" class="chip fam" data-kidname="${esc(u)}">🧒 ${esc(u)}</button>`).join('')}</div>` : ''}
+    <form id="fKidSignin" class="authform" novalidate>
+      ${field('Username', `name="username" autocomplete="username" autocapitalize="off" spellcheck="false" required value="${esc(A.paired.length === 1 ? A.paired[0] : '')}"`)}
+      ${field('Passphrase', 'name="pass" type="password" autocomplete="current-password" required')}
+      ${errLine}<button class="btn primary block">Sign in</button>
+    </form>
+    <p class="small switch">New kid on this device? <button class="link" data-go="kidSetup">Set up this device</button></p>`,
+    '<button class="link back" data-go="welcome">‹ Back</button>'),
+
+  kidSetup: () => authFrame('Set up this device', 'For a kid. A parent makes a code on their phone: My Nest › Add a kid.', `
+    <div class="scan" id="scanBox" hidden><video playsinline muted></video><p class="small muted">Point the camera at the code on the parent’s phone.</p></div>
+    <button class="btn block" type="button" data-auth="scan" id="scanBtn">📷 Scan the code</button>
+    <form id="fKidSetup" class="authform" novalidate style="margin-top:12px">
+      <label class="fld"><span>Or type the code</span><textarea name="code" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false" required></textarea></label>
+      ${field('Pick a passphrase', 'name="pass" type="password" autocomplete="new-password" required', '3 or more words only you know, like “purple tiger pancake”.')}
+      ${field('Type it again', 'name="pass2" type="password" autocomplete="new-password" required')}
+      ${errLine}<button class="btn primary block">Set up this device</button>
+    </form>
+    ${A.paired.length ? '<p class="small switch">Already set up? <button class="link" data-go="kidSignin">Kid sign-in</button></p>' : ''}`,
+    '<button class="link back" data-go="welcome">‹ Back</button>'),
 };
 
-function go(screen, { notice = '' } = {}) { A.notice = notice; state.screen = screen; render(); scrollTo(0, 0); }
+function go(screen, { notice = '' } = {}) { stopScan(); A.notice = notice; state.screen = screen; render(); scrollTo(0, 0); }
 function showErr(scope, msg) { const p = scope?.querySelector('.err') ?? $('.authcard .err'); if (p) { p.textContent = msg; p.hidden = !msg; } else toast(msg); }
 
 // Runs a form's or button's action with its button busy and any problem shown in the card.
 async function busy(el, fn) {
-  const btn = el.tagName === 'FORM' ? el.querySelector('button.primary') : el, scope = el.closest('.authcard') ?? el;
+  const btn = el.tagName === 'FORM' ? el.querySelector('button.primary') : el, scope = el.closest('.authcard, .sheet') ?? el;
   const label = btn?.innerHTML;
   showErr(scope, '');
   if (btn) { btn.disabled = true; btn.innerHTML = 'One moment…'; }
@@ -644,6 +682,28 @@ const FORMS = {
     A.setup = { step: 'codes', backupCodes: A.setup.backupCodes };
     go('mfaSetup');
   },
+  async fJoin(f) {
+    const code = String(new FormData(f).get('code')).trim().toLowerCase().replace(/\s+/g, ' ');
+    if (code.split(' ').length !== 6) throw new Error('The code is 6 words, like “maple otter cocoa snowy pine robin”.');
+    const svc = await nestService();
+    await svc.acceptInvite(code);
+    await openMyNest('You’re in! 🎉');
+  },
+  async fKidSignin(f) {
+    const v = Object.fromEntries(new FormData(f));
+    if (!v.username.trim() || !v.pass) throw new Error('Type your username and passphrase.');
+    try { await auth.kids.signIn(v.username, v.pass); }
+    catch (e) { A.paired = await auth.kids.pairedKids(); throw e; } // a locked device forgets the sign-in
+    await afterSignIn();
+  },
+  async fKidSetup(f) {
+    const v = Object.fromEntries(new FormData(f));
+    if (!v.code.trim()) throw new Error('Scan or type the code from the parent’s phone.');
+    if (v.pass !== v.pass2) throw new Error('The two passphrases are different. Type them again.');
+    await auth.kids.pair(v.code.replace(/\s+/g, ''), v.pass);
+    stopScan();
+    await afterSignIn();
+  },
   async fStartNest(f) {
     const name = String(new FormData(f).get('name')).trim();
     if (!name) throw new Error('Give your Nest a name.');
@@ -685,11 +745,26 @@ async function openMyNest(notice = '') {
   const [nestId] = await svc.myNests();
   if (!nestId) { go('startNest', { notice }); return; }
   await svc.openNest(nestId);
-  if (svc.nest.pending) { go('pending'); return; }
+  // A new device of someone already in the Nest waits for one of their devices to approve it.
+  if (svc.nest.pending) { if (state.screen !== 'pending') go('pending'); return; }
+  // Just joined: the Nest's keys come from a parent's device the next time it opens Aura Nest.
+  if (!svc.nest.keys.family) { if (state.screen !== 'keysPending') go('keysPending'); return; }
+  await ensureProfile(svc);
   await enterNest(svc, notice);
 }
+// Someone who joined before the keys reached them names themselves now (the profile is encrypted).
+async function ensureProfile(svc) {
+  const mine = svc.nest.members.find(m => m.id === svc.me.id);
+  if (!mine || mine.profile) return;
+  const kid = isKidAccount(A.user), raw = kid ? String(A.user?.name ?? '').split(/[._-]/)[0] : firstName(A.user);
+  const name = (raw.charAt(0).toUpperCase() + raw.slice(1)) || 'Me';
+  await svc.setProfile({ name, face: kid ? '🐰' : '🐻' });
+  await svc.refresh();
+}
+let lastMemberCount = 0;
 async function enterNest(svc, notice = '') {
   await store.attach(svc);
+  lastMemberCount = svc.nest.members.length; state.extrasAt = 0;
   Object.assign(state, { trial: false, me: svc.me.id, screen: 'app', tab: 'home', chat: 'family', jfilter: 'all', game: null });
   render(); scrollTo(0, 0);
   toast(notice || `Welcome to ${NEST_NAME()} 🔐`);
@@ -714,7 +789,8 @@ async function authAction(t) {
     setTimeout(() => URL.revokeObjectURL(url), 1000); return;
   }
   if (a === 'codesDone') return busy(t, async () => { A.setup = null; await afterSignIn({ notice: 'Two-step sign-in is on 🔐' }); });
-  if (a === 'retryNest') return busy(t, async () => { liveService = null; await openMyNest(); });
+  if (a === 'retryNest') return busy(t, async () => { await openMyNest(); });
+  if (a === 'scan') { scanning ? stopScan() : startScan(); return; }
   if (a === 'signout') return signOut();
 }
 
@@ -730,6 +806,167 @@ async function boot() {
     if (confirmed) { go('signin', { notice: 'Your email is confirmed 🎉 Sign in to continue.' }); return; }
   } catch (e) { A.notice = e.message; }
   state.screen = 'welcome'; render();
+}
+
+// ---------- family: invites, kids, devices ----------
+const MAX_MEMBERS = 4;
+const nestFull = () => (store.service?.nest?.readers?.length ?? 0) >= MAX_MEMBERS;
+const when = ms => new Date(ms).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+function familyButtons() {
+  if (nestFull()) return `<p class="muted small" style="margin:10px 0 0">Your Nest is full (${MAX_MEMBERS} members).</p>`;
+  return `<div class="row2" style="margin-top:10px"><button class="btn" data-fam="invite">＋ Invite a parent</button><button class="btn" data-fam="addKid">＋ Add a kid</button></div>`;
+}
+function kidsCard() {
+  const kids = state.kids ?? [];
+  if (!kids.length) return '';
+  return `<div class="card"><h3 style="font-size:17px;margin-bottom:4px">Kids’ devices</h3>
+    ${kids.map(k => `<div class="mem"><span class="av sm" style="--c:#8C6BB1">🧒</span><span class="nm">${esc(k.name ?? k.username)}${k.name ? `<br><span class="muted small">${esc(k.username)}</span>` : ''}</span>
+      <span class="chip ${k.paired ? 'fam' : 'me'}">${k.paired ? 'Set up' : 'Not set up'}</span>
+      <button class="tb" data-fam="resetKid" data-kid="${esc(k.kidId)}" data-user="${esc(k.username)}">${k.paired ? 'Reset device' : 'New code'}</button></div>`).join('')}
+    <p class="muted small" style="margin:8px 0 0">Lost or new tablet? Reset it: the old device stops working, and you set up the new one with a fresh code.</p></div>`;
+}
+function devicesCard() {
+  const list = state.devices;
+  if (!list) return `<div class="card"><h3 style="font-size:17px">My devices</h3><p class="muted small" style="margin:6px 0 0">Loading…</p></div>`;
+  return `<div class="card"><h3 style="font-size:17px;margin-bottom:4px">My devices</h3>
+    ${list.map(d => `<div class="mem dev"><span class="nm" style="font-size:15px">${d.thisDevice ? '📍 ' : '💻 '}${esc(d.label || 'A device')}${d.thisDevice ? ' <span class="muted small">(this device)</span>' : ''}<br><span class="muted small">Added ${esc(new Date(d.addedAt).toLocaleDateString())}</span></span>
+      <span class="chip ${d.approved ? 'fam' : 'par'}">${d.approved ? 'Approved' : 'Waiting'}</span>
+      ${d.approved ? '' : `<button class="tb" data-fam="approve" data-dev="${esc(d.deviceId)}">Approve</button>`}
+      ${d.thisDevice ? '' : `<button class="tb" data-fam="removeDevice" data-dev="${esc(d.deviceId)}">Remove</button>`}</div>`).join('')}
+    <p class="muted small" style="margin:8px 0 10px">A device you sign in on for the first time waits here until you approve it. Only approve devices you know are yours.</p>
+    ${state.trial ? '' : '<button class="btn block" data-fam="everywhere">🚪 Sign out everywhere</button>'}</div>`;
+}
+async function loadExtras({ quiet = false } = {}) {
+  const svc = store.service;
+  if (!svc?.nest || svc.nest.pending) return;
+  state.extrasAt = Date.now();
+  const was = JSON.stringify([state.devices, state.kids]);
+  try { [state.devices, state.kids] = await Promise.all([svc.myDevices(), svc.kids()]); }
+  catch (e) { if (!quiet) toast(e.message); return; }
+  // Redraw only when something changed, so a background check doesn't interrupt typing.
+  if (state.screen === 'app' && state.tab === 'nest' && JSON.stringify([state.devices, state.kids]) !== was) refreshView();
+}
+const reloadExtras = () => { state.extrasAt = 0; loadExtras(); };
+
+// A bottom sheet in the app's style. sticky: only its own buttons close it (for a code shown once).
+function sheet(html, { sticky = false } = {}) {
+  const wrap = document.createElement('div'); wrap.className = 'sheet-wrap';
+  wrap.innerHTML = `<div class="sheet famsheet">${html}</div>`;
+  // Closing redraws the screen: what the sheet changed (a new kid, a reset) shows at once.
+  wrap.addEventListener('click', e => { if ((!sticky && e.target === wrap) || e.target.closest('[data-close]')) { wrap.remove(); refreshView(); } });
+  document.body.append(wrap);
+  wrap.querySelector('input')?.focus();
+  return wrap;
+}
+const copy = (text, what = 'Copied') => navigator.clipboard?.writeText(text).then(() => toast(what)).catch(() => toast('Couldn’t copy. Select it and copy it instead.'));
+
+function openInvite() {
+  const w = sheet(`<h2>📨 Invite a parent</h2>
+    <p class="muted">They create an account, turn on two-step sign-in, then choose <b>Join with a code</b> and type the code. Each code works once.</p>
+    ${errLine}<div style="display:flex;gap:10px"><button class="btn" style="flex:1" data-close>Cancel</button><button class="btn primary" style="flex:2" data-make>Make an invite code</button></div>`);
+  w.querySelector('[data-make]').addEventListener('click', e => busy(e.currentTarget, async () => {
+    const code = await store.service.createInvite('parent');
+    const expires = Date.now() + 48 * 3600e3;
+    w.querySelector('.sheet').innerHTML = `<h2>📨 Your invite code</h2>
+      <div class="safety invite">${esc(code)}</div>
+      <p class="muted small" style="margin:10px 0">Expires ${esc(when(expires))} (in 48 hours). Share it in person or by a message only they see. It works once.</p>
+      <div style="display:flex;gap:10px"><button class="btn" style="flex:1" data-copy>📋 Copy</button><button class="btn primary" style="flex:1" data-close>Done</button></div>`;
+    w.querySelector('[data-copy]').addEventListener('click', () => copy(code));
+  }));
+}
+
+function openAddKid() {
+  const w = sheet(`<h2>🧒 Add a kid</h2>
+    <form id="fAddKid" class="authform" novalidate>
+      ${field('Pick a username', 'name="username" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="24" required placeholder="anya.sunny"', '3–24 letters, numbers, dots, dashes or underscores. It’s unique across Aura Nest, and your kid types it to sign in.')}
+      ${errLine}<div style="display:flex;gap:10px"><button type="button" class="btn" style="flex:1" data-close>Cancel</button><button class="btn primary" style="flex:2">Make a setup code</button></div>
+    </form>`);
+  const f = w.querySelector('form');
+  f.addEventListener('submit', e => { e.preventDefault(); e.stopPropagation(); busy(f, async () => {
+    const username = String(new FormData(f).get('username')).trim().toLowerCase();
+    if (!username) throw new Error('Pick a username first.');
+    const login = await store.service.createKidLogin(username);
+    w.remove(); await showPairing(login); reloadExtras();
+  }); });
+}
+
+function openResetKid(kidId, username) {
+  const w = sheet(`<h2>🔄 Reset ${esc(username)}’s device?</h2>
+    <p class="muted">Their current device stops working right away, and you get a fresh code to set up the new one. Their posts stay in the Nest.</p>
+    ${errLine}<div style="display:flex;gap:10px"><button class="btn" style="flex:1" data-close>Cancel</button><button class="btn primary" style="flex:2" data-go-reset>Reset device</button></div>`);
+  w.querySelector('[data-go-reset]').addEventListener('click', e => busy(e.currentTarget, async () => {
+    const login = await store.service.resetKidDevice(kidId);
+    w.remove(); await showPairing(login); reloadExtras();
+  }));
+}
+
+// The kid's sign-in as a QR code and a typed code, shown once: Aura Nest never stores it.
+async function showPairing(login) {
+  const code = auth.makePairingCode({ username: login.username, nestId: login.nestId, login: login.login });
+  const qr = await QRCode.toString(code, { type: 'svg', margin: 1, errorCorrectionLevel: 'L' });
+  const w = sheet(`<h2>📱 Set up ${esc(login.username)}’s device</h2>
+    <ol class="steps"><li>On your kid’s device, open Aura Nest and tap <b>Kid sign-in</b>, then <b>Set up this device</b>.</li>
+      <li>Scan this code (or type it).</li><li>Your kid picks a secret passphrase of 3 words.</li></ol>
+    <div class="qr">${qr}</div>
+    <details class="small"><summary>Type the code instead</summary><p class="secret">${esc(code)}</p><button class="tb" data-copy>📋 Copy the code</button></details>
+    <p class="warn">⚠️ This code shows only once. Anyone who has it can set up a device as ${esc(login.username)}, so don’t send it around.</p>
+    <button class="btn primary block" data-close>Done</button>`, { sticky: true });
+  w.querySelector('[data-copy]').addEventListener('click', () => copy(code));
+}
+
+function openSignOutEverywhere() {
+  const w = sheet(`<h2>🚪 Sign out everywhere?</h2>
+    <p class="muted">Every device signed in to your account is signed out, this one too. Use it if a phone or computer was lost or stolen, then remove that device here when you’re back.</p>
+    ${errLine}<div style="display:flex;gap:10px"><button class="btn" style="flex:1" data-close>Cancel</button><button class="btn primary" style="flex:2" data-everywhere>Sign out everywhere</button></div>`);
+  w.querySelector('[data-everywhere]').addEventListener('click', e => busy(e.currentTarget, async () => {
+    await auth.signOutEverywhere();
+    location.replace('/');
+  }));
+}
+
+function familyAction(t) {
+  const d = t.dataset, svc = store.service;
+  if (d.fam === 'invite') return openInvite();
+  if (d.fam === 'addKid') return openAddKid();
+  if (d.fam === 'resetKid') return openResetKid(d.kid, d.user);
+  if (d.fam === 'everywhere') return openSignOutEverywhere();
+  if (d.fam === 'approve') return busy(t, async () => { await svc.approveDevice(d.dev); toast('Approved. That device can open your Nest now 🔐'); reloadExtras(); });
+  if (d.fam === 'removeDevice') return busy(t, async () => { await svc.removeDevice(d.dev); toast('Removed. If it was lost or stolen, also sign out everywhere.'); reloadExtras(); });
+}
+
+// ---------- scanning a kid's setup code (camera) ----------
+let scanning = null;
+async function startScan() {
+  const box = $('#scanBox'), video = box?.querySelector('video');
+  if (!video) return;
+  if (!navigator.mediaDevices?.getUserMedia) { toast('This device can’t use its camera here. Type the code instead.'); return; }
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }); }
+  catch { toast('No camera, or it wasn’t allowed. Type the code instead.'); return; }
+  const { default: jsQR } = await import('jsqr');
+  scanning = { stream, stop: false };
+  video.srcObject = stream; await video.play().catch(() => {});
+  box.hidden = false; $('#scanBtn').textContent = 'Stop the camera';
+  const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const tick = () => {
+    if (!scanning || scanning.stream !== stream) return;
+    if (video.videoWidth) {
+      canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+      ctx.drawImage(video, 0, 0);
+      const hit = jsQR(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
+      if (hit?.data) { const ta = $('#fKidSetup [name=code]'); if (ta) ta.value = hit.data; stopScan(); toast('Code scanned ✓ Now pick a passphrase.'); $('#fKidSetup [name=pass]')?.focus(); return; }
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+function stopScan() {
+  if (!scanning) return;
+  scanning.stream.getTracks().forEach(tr => tr.stop());
+  scanning = null;
+  const box = $('#scanBox'); if (box) box.hidden = true;
+  const b = $('#scanBtn'); if (b) b.textContent = '📷 Scan the code';
 }
 
 // ---------- shell ----------
@@ -754,11 +991,20 @@ function render() {
   </div>`;
   if (state.tab === 'chat') { const m = document.querySelector('.msgs'); if (m) scrollTo(0, document.body.scrollHeight); }
   if (state.tab === 'play' && state.game === 'doodle') doodle.mount();
+  if (state.tab === 'nest' && !state.extrasAt) loadExtras();
 }
 document.addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
   const d = t.dataset;
   if (doodle.click(t)) return;
+  if (d.go === 'kid' || d.go === 'kidSignin' || d.go === 'kidSetup') {
+    if (!live) { toast('Kid sign-in opens when Aura Nest goes live. Take the tour meanwhile 👀'); return; }
+    auth.kids.pairedKids().then(p => { A.paired = p; go(d.go === 'kid' ? (p.length ? 'kidSignin' : 'kidSetup') : d.go); });
+    return;
+  }
+  if (d.go === 'join' || d.go === 'startNest') { go(d.go); return; }
+  if (d.kidname) { const u = $('#fKidSignin [name=username]'); if (u) { u.value = d.kidname; $('#fKidSignin [name=pass]').focus(); } return; }
+  if (d.fam) { familyAction(t); return; }
   if (d.go === 'register' || d.go === 'signin') {
     if (!live) { toast('Sign-in opens when Aura Nest goes live. Take the tour meanwhile 👀'); return; }
     A.needsBackup = false; go(d.go); return;
@@ -767,7 +1013,7 @@ document.addEventListener('click', e => {
   if (d.go === 'switch') { $('#menu').classList.remove('hidden'); return; }
   if (d.go === 'trial') {
     t.disabled = true; t.textContent = 'Opening your Nest… 🔐';
-    store.startDemo().then(() => { state.trial = true; state.me = store.me; state.screen = 'app'; state.tab = 'home'; render(); scrollTo(0, 0); toast(`Welcome to ${NEST_NAME()}! You're Mom. Tap Switch person to see it as a kid.`); })
+    store.startDemo().then(() => { state.extrasAt = 0; state.trial = true; state.me = store.me; state.screen = 'app'; state.tab = 'home'; render(); scrollTo(0, 0); toast(`Welcome to ${NEST_NAME()}! You're Mom. Tap Switch person to see it as a kid.`); })
       .catch(err => { t.disabled = false; t.textContent = 'Try again'; toast(err.message); });
     return;
   }
@@ -777,8 +1023,8 @@ document.addEventListener('click', e => {
   if (d.col && t.closest('.colors')) { saveProfile({ c: d.col }); return; }
   if (d.prof === 'nophoto') { saveProfile({ photo: null }); return; }
   if (d.season) { state.season = d.season; try { localStorage.setItem('nest-season', d.season); } catch {} const keep = !$('#menu')?.classList.contains('hidden'); render(); if (keep) $('#menu').classList.remove('hidden'); toast(d.season === 'auto' ? `Auto: it's ${season()} now` : `${SEASONS.find(x => x[0] === d.season)[1]} ${SEASONS.find(x => x[0] === d.season)[2]} look on`); return; }
-  if (d.me) { doodle.reset(); store.use(d.me).then(() => { state.me = d.me; state.chat = 'family'; state.jfilter = 'all'; render(); toast(`Now viewing as ${who(d.me).name} (${who(d.me).role === 'kid' ? 'Kid' : 'Parent'})`); }); return; }
-  if (d.tab != null && d.tab !== '') { doodle.reset(); state.tab = d.tab; if (d.tab !== 'play') state.game = null; render(); scrollTo(0, 0); return; }
+  if (d.me) { doodle.reset(); state.extrasAt = 0; store.use(d.me).then(() => { state.me = d.me; state.chat = 'family'; state.jfilter = 'all'; render(); toast(`Now viewing as ${who(d.me).name} (${who(d.me).role === 'kid' ? 'Kid' : 'Parent'})`); }); return; }
+  if (d.tab != null && d.tab !== '') { doodle.reset(); if (d.tab === 'nest') state.extrasAt = 0; state.tab = d.tab; if (d.tab !== 'play') state.game = null; render(); scrollTo(0, 0); return; }
   if (d.chat) { state.chat = d.chat; render(); return; }
   if (d.jf) { state.jfilter = d.jf; render(); return; }
   if (d.sum) { state.jsum = d.sum; render(); return; }
@@ -812,12 +1058,14 @@ document.addEventListener('submit', e => {
 });
 document.addEventListener('pointerdown', e => { const m = $('#menu'); if (m && !m.classList.contains('hidden') && !e.target.closest('#menu, #meBtn')) m.classList.add('hidden'); });
 
-store.onChange(() => {
-  if (state.screen !== 'app' || (state.tab === 'play' && state.game)) return;
+// Redraw after new data, keeping anything typed in the chat box.
+function refreshView() {
+  if (state.screen !== 'app' || (state.tab === 'play' && state.game) || document.querySelector('.sheet-wrap')) return;
   const inp = $('#msgIn'), typed = inp?.value, focused = document.activeElement === inp;
   render();
   if (typed && $('#msgIn')) { $('#msgIn').value = typed; if (focused) $('#msgIn').focus(); }
-});
+}
+store.onChange(refreshView);
 const doodle = createDoodle({ FAMILY, who, state, av, esc, toast, render });
 // The resend button counts down while "Check your email" is on screen.
 setInterval(() => {
@@ -825,4 +1073,24 @@ setInterval(() => {
   const wait = Math.max(0, Math.ceil((A.resendAt - Date.now()) / 1000));
   b.disabled = wait > 0; if (!b.textContent.startsWith('One moment')) b.textContent = wait ? `Send it again in ${wait}s` : 'Send it again';
 }, 1000);
+// Every few seconds: a device waiting for approval or for its keys checks again, and a parent's device
+// hands the Nest keys to anyone who has just joined (a new parent, a kid's new device).
+let checking = false;
+setInterval(async () => {
+  if (!live || checking || document.hidden) return;
+  checking = true;
+  try {
+    if (state.screen === 'pending' || state.screen === 'keysPending') await openMyNest();
+    else if (state.screen === 'app' && !state.trial && liveService?.me?.role === 'parent') {
+      const n = await liveService.memberCount();
+      if (n !== lastMemberCount) {
+        lastMemberCount = n;
+        await liveService.openNest(liveService.nest.id);
+        await store.attach(liveService);
+        state.extrasAt = 0; refreshView();
+      } else if (state.tab === 'nest') await loadExtras({ quiet: true }); // a device waiting for approval shows up
+    }
+  } catch (e) { console.warn('background check', e); }
+  finally { checking = false; }
+}, 8000);
 boot();
