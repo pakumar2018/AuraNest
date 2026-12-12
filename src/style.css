@@ -417,3 +417,10 @@ body[data-season="spring"] .chip.par, body[data-season="summer"] .chip.par, body
    (the night-sky background still fills the window). */
 .welcome > :not(.snow):not(.hero) { width: 100%; max-width: 440px; margin-left: auto; margin-right: auto; box-sizing: border-box; }
 .welcome .promise div { text-align: left; }
+
+/* Animal avatars (src/avatars.js): SVGs sized by font-size, like the emoji they replace. */
+.animal { display: inline-block; vertical-align: -0.12em; flex: none; }
+.av .animal { width: 88%; height: 88%; vertical-align: middle; }
+.faces button { display: grid; place-items: center; padding: 4px; }
+.faces button .animal { width: 86%; height: 86%; }
+.scene h2 .animal { vertical-align: -0.18em; filter: drop-shadow(0 3px 6px #0003); }

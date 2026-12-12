@@ -2,6 +2,7 @@
 // set up two-step sign-in before they continue (services/auth.js, Amplify Gen 3). Their Nest then opens through
 // the encrypted Nest service on the Gen 3 backend (services/gen3-transport.js).
 // "Take a tour" runs the same screens on a made-up family in the browser: no sign-in, nothing saved.
+import { FACES, animal, animalName } from './avatars.js';
 import QRCode from 'qrcode';
 import { createDoodle } from './doodle.js';
 import { store, FAMILY, MESSAGES, ENTRIES, EVENTS, ANNOUNCE } from './data/store.js';
@@ -24,7 +25,7 @@ const parentNames = () => FAMILY.filter(m => m.role === 'parent').map(m => m.nam
 // ---------- helpers ----------
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const av = (m, cls = '', dot = false) => `<span class="av ${cls}${m.photo ? ' pic' : ''}" style="--c:${m.c}${m.photo ? `;background-image:url('${m.photo}')` : ''}">${m.photo ? '' : m.face}${dot && m.on ? '<span class="on"></span>' : ''}</span>`;
+const av = (m, cls = '', dot = false) => `<span class="av ${cls}${m.photo ? ' pic' : ''}" style="--c:${m.c}${m.photo ? `;background-image:url('${m.photo}')` : ''}">${m.photo ? '' : animal(m.face)}${dot && m.on ? '<span class="on"></span>' : ''}</span>`;
 const VIS = { family: ['fam', '👨‍👩‍👧 Family'], parents: ['par', '👪 Parents only'], me: ['me', '🔒 Just me'] };
 const visChip = v => `<span class="chip ${VIS[v][0]}">${VIS[v][1]}</span>`;
 // What may this person see? Kids see Family items only (plus their own). "Just me" is the author's alone.
@@ -63,7 +64,10 @@ const LOGO = `<svg class="logo" viewBox="0 0 64 64" aria-hidden="true">
 // "auto" follows the calendar (northern hemisphere): Dec–Feb winter, Mar–May spring, Jun–Aug summer, Sep–Nov autumn.
 const SEASONS = [['auto', '🗓️', 'Auto'], ['winter', '❄️', 'Winter'], ['spring', '🌸', 'Spring'], ['summer', '☀️', 'Summer'], ['autumn', '🍂', 'Autumn']];
 const season = () => state.season !== 'auto' ? state.season : ['winter', 'winter', 'spring', 'spring', 'spring', 'summer', 'summer', 'summer', 'autumn', 'autumn', 'autumn', 'winter'][new Date().getMonth()];
-const WEATHER = { winter: '−6°C ❄️', spring: '14°C 🌷', summer: '27°C ☀️', autumn: '11°C 🍁' };
+// The theme's icon only: Aura Nest has no weather or location data, so it shows no temperature.
+const SEASON_ICON = { winter: '❄️', spring: '🌷', summer: '☀️', autumn: '🍁' };
+const todayText = () => new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+const greeting = () => { const h = new Date().getHours(); return h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
 
 // Gentle falling bits: snow in winter, petals in spring, bubbles in summer, leaves in autumn.
 // Positions come from a fixed seed so the layout doesn't jump on every redraw.
@@ -139,7 +143,7 @@ function home() {
   const today = EVENTS.filter(canSee).slice(0, 3);
   const r = ANNOUNCE.reacts;
   return `${isKid() ? `<div class="kidbanner"><span class="star">⭐</span><span>Hi ${me.name}! You have 2 stars this week. Draw something today?</span></div>` : ''}
-  <div class="scene">${scene()}${snow(22)}<div class="txt"><p>Wednesday, December 10 · ${WEATHER[season()]}</p><h2>Good evening, ${me.name} ${me.face}</h2></div></div>
+  <div class="scene">${scene()}${snow(22)}<div class="txt"><p>${todayText()} · ${SEASON_ICON[season()]}</p><h2>${greeting()}, ${esc(me.name)} ${me.photo ? '' : animal(me.face)}</h2></div></div>
   <div class="family-row">${FAMILY.map(m => `<div class="m">${av(m, '', true)}<span>${m.id === state.me ? 'You' : m.name}</span></div>`).join('')}</div>
   <div class="pad stack" style="margin-top:12px">
     <div class="tiles">
@@ -285,7 +289,6 @@ function tttWinner(b) {
   for (const [a, c, d] of [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]]) if (b[a] && b[a] === b[c] && b[a] === b[d]) return b[a];
   return b.every(Boolean) ? 'tie' : '';
 }
-const FACES = ['🦊', '🐻', '🐰', '🐯', '🐼', '🐨', '🦉', '🐧', '🦄', '🐶', '🐱', '🐸', '🦁', '🐵', '🐢', '🐳'];
 const COLORS = ['#D94F5C', '#E8833A', '#E0A03A', '#2F8F7A', '#6FA8DC', '#4C6FB8', '#8C6BB1', '#C76B98'];
 function profileCard() {
   const me = who(state.me);
@@ -295,7 +298,7 @@ function profileCard() {
         <div class="prof-btns"><label class="tb">📷 ${me.photo ? 'Change photo' : 'Use my photo'}<input id="profPhoto" type="file" accept="image/*" hidden></label>
         ${me.photo ? '<button class="tb" data-prof="nophoto">Use an animal</button>' : ''}</div></div></div>
     <p class="muted small" style="margin:12px 0 6px">${me.photo ? 'Or pick an animal instead' : 'Pick your animal'}</p>
-    <div class="faces">${FACES.map(f => `<button data-face="${f}" class="${!me.photo && me.face === f ? 'on' : ''}" aria-label="${f}">${f}</button>`).join('')}</div>
+    <div class="faces">${FACES.map(f => `<button data-face="${f}" class="${!me.photo && me.face === f ? 'on' : ''}" aria-label="${animalName(f)}" title="${animalName(f)}">${animal(f)}</button>`).join('')}</div>
     <p class="muted small" style="margin:12px 0 6px">Your colour</p>
     <div class="colors">${COLORS.map(c => `<button data-col="${c}" class="${me.c === c ? 'on' : ''}" style="background:${c}" aria-label="Colour"></button>`).join('')}</div>
     <p class="muted small" style="margin:10px 0 0">🔐 Your photo is encrypted on this device. Only your Nest can see it.</p>
@@ -351,13 +354,13 @@ function openCall(kind) {
   const draw = () => {
     let feed;
     if (mode === 'group') {
-      feed = `<div class="grid4">${FAMILY.map(m => `<div class="vid" style="background:${tileBg(m)}"><span class="face">${m.face}</span><span class="lbl">${m.id === state.me ? 'You' : m.name}${m.id === state.me && !mic ? ' 🔇' : ''}</span></div>`).join('')}</div>`;
+      feed = `<div class="grid4">${FAMILY.map(m => `<div class="vid" style="background:${tileBg(m)}"><span class="face">${animal(m.face)}</span><span class="lbl">${m.id === state.me ? 'You' : m.name}${m.id === state.me && !mic ? ' 🔇' : ''}</span></div>`).join('')}</div>`;
     } else if (mode === 'voice' && !cam) {
       feed = `<div class="voice">${av(other, 'ring')}<div style="font:600 15px var(--body);opacity:.8">Voice call · 00:42</div></div>`;
     } else {
       const big = swapped ? me : other, small = swapped ? other : me;
-      feed = `<div class="vid" style="background:${tileBg(big)}"><span class="face">${sharing && big === me ? '🖥️' : big.face}</span></div>
-        <div class="pip ${!cam && small === me ? 'off' : ''}" id="pip"><div class="vid" style="background:${tileBg(small)}"><span class="face">${sharing && small === me ? '🖥️' : small.face}</span></div></div>`;
+      feed = `<div class="vid" style="background:${tileBg(big)}"><span class="face">${sharing && big === me ? '🖥️' : animal(big.face)}</span></div>
+        <div class="pip ${!cam && small === me ? 'off' : ''}" id="pip"><div class="vid" style="background:${tileBg(small)}"><span class="face">${sharing && small === me ? '🖥️' : animal(small.face)}</span></div></div>`;
     }
     el.innerHTML = `<div class="feed">${feed}
       <div class="head"><h3>${mode === 'group' ? NEST : other.name}</h3><div class="e2e">🔐 End-to-end encrypted${mode === 'group' ? ' · 4 people' : ' · 00:42'}</div></div>
