@@ -121,7 +121,7 @@ function welcome() {
     <p class="tag">Every family has an aura.<br>Aura Nest gives it a safe home.</p>
     <div class="promise">
       <div>🔐 <span>End-to-end encrypted. Even we can't read it.</span></div>
-      <div>🚫 No ads. No tracking. Ever.</div>
+      <div>🚫 <span>No ads. No tracking. Ever.</span></div>
       <div>☁️ <span>Saved where <u>you</u> choose: Drive, Aura cloud or this device</span></div>
     </div>
     <button class="btn primary block" data-go="register">Create an account</button>
