@@ -16,6 +16,8 @@ import { browserKeystore } from './services/keystore.js';
 const who = id => FAMILY.find(m => m.id === id) || { id, name: 'Someone', face: '🐣', c: '#999', role: 'kid' };
 const NEST_NAME = () => store.nestName || 'Our Nest';
 let savedSeason = 'auto'; try { savedSeason = localStorage.getItem('nest-season') || 'auto'; } catch {}
+// The tour ("made-up family") shows sample content; a real Nest shows only what really happened.
+const isTour = () => state.trial;
 const state = { trial: false, season: savedSeason, me: null, tab: 'home', chat: 'family', jfilter: 'all', jsum: 'week', screen: 'welcome', ttt: Array(9).fill(''), game: null, store: 'drive' };
 const isKid = () => who(state.me).role === 'kid';
 
@@ -142,7 +144,7 @@ function home() {
   const me = who(state.me);
   const today = EVENTS.filter(canSee).slice(0, 3);
   const r = ANNOUNCE.reacts;
-  return `${isKid() ? `<div class="kidbanner"><span class="star">⭐</span><span>Hi ${me.name}! You have 2 stars this week. Draw something today?</span></div>` : ''}
+  return `${isKid() && isTour() ? `<div class="kidbanner"><span class="star">⭐</span><span>Hi ${me.name}! You have 2 stars this week. Draw something today?</span></div>` : ''}
   <div class="scene">${scene()}${snow(22)}<div class="txt"><p>${todayText()} · ${SEASON_ICON[season()]}</p><h2>${greeting()}, ${esc(me.name)} ${me.photo ? '' : animal(me.face)}</h2></div></div>
   <div class="family-row">${FAMILY.map(m => `<div class="m">${av(m, '', true)}<span>${m.id === state.me ? 'You' : m.name}</span></div>`).join('')}</div>
   <div class="pad stack" style="margin-top:12px">
@@ -161,7 +163,8 @@ function home() {
       <div class="sec-title" style="margin-top:0"><h2>Coming up</h2><button class="link" data-tab="board">See all</button></div>
       ${today.map(e => `<div class="today-item"><span class="when">${e.mon} ${e.d}</span><span class="what">${esc(e.title)}<br><span class="muted small">${esc(e.sub)}</span></span></div>`).join('')}
     </div>
-    ${isKid() ? '' : `<div class="card recap"><span class="chip ai">✨ AI recap · this week</span>
+    ${isKid() ? '' : !isTour() ? `<div class="card recap"><span class="chip ai">✨ AI recap · this week</span>
+      <p class="muted">Your weekly recap will appear here once AI is switched on. It only ever uses <b>your</b> entries, and it's opt-in.</p></div>` : `<div class="card recap"><span class="chip ai">✨ AI recap · this week</span>
       <p>A busy, happy week: Anya's rainbow cat was the star 🎨, the first snowman (Kevin ⛄) on Sunday, and Leo learned a dino dance. Work felt heavy on Tuesday, so take Saturday slow 🥞</p>
       <p class="muted small" style="margin-top:8px">Made on request from <b>your</b> entries only. Opt-in.</p></div>`}
   </div>`;
@@ -198,14 +201,14 @@ function calls() {
     <button class="card bigcall" data-call="group" style="width:100%;text-align:left"><div class="stackav">${FAMILY.map(m => av(m, 'sm')).join('')}</div>
       <div><h3>Family call</h3><span class="small" style="font-weight:700">Everyone on video, up to 4</span></div></button>
     <div class="card" style="padding:4px 12px">
-      ${others.map(m => `<div class="callrow">${av(m, '', true)}<div class="nm">${m.name}<small>${m.on ? 'Online now' : 'Last seen 2h ago'}</small></div>
+      ${others.map(m => `<div class="callrow">${av(m, '', true)}<div class="nm">${m.name}<small>${m.on ? 'Online now' : isTour() ? 'Last seen 2h ago' : ''}</small></div>
         <button class="callbtn" data-call="voice:${m.id}" title="Voice call">📞</button><button class="callbtn v" data-call="video:${m.id}" title="Video call">🎥</button></div>`).join('')}
     </div>
-    <div class="card"><h3 style="font-size:17px">Recent</h3>
+    ${isTour() ? `<div class="card"><h3 style="font-size:17px">Recent</h3>
       <div class="today-item"><span class="when">🎥</span><span class="what">Grandma's Nest call<br><span class="muted small">Sun · 24 min</span></span></div>
       <div class="today-item"><span class="when">📞</span><span class="what">Dad<br><span class="muted small">Yesterday · 6 min</span></span></div>
       <div class="today-item"><span class="when">↙️</span><span class="what" style="color:#E2483D">Missed: Anya<br><span class="muted small">Mon 3:12 PM</span></span></div>
-    </div>
+    </div>` : `<div class="card"><h3 style="font-size:17px">Recent</h3><p class="muted small" style="margin:6px 0 2px">No calls yet. Only the people in your Nest can call you.</p></div>`}
     <p class="muted small" style="text-align:center">🔐 Calls go straight between your devices and are end-to-end encrypted.${isKid() ? '' : ' Screen sharing is in the call menu.'}</p>
   </div>`;
 }
@@ -221,7 +224,7 @@ function journal() {
     </div>
     ${isKid() ? '' : `<div class="card recap"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span class="chip ai">✨ Summary</span>
       <div class="seg" style="flex:1;max-width:260px">${['day', 'week', 'month', 'year'].map(k => `<button data-sum="${k}" class="${state.jsum === k ? 'on' : ''}" style="padding:5px 6px;font-size:13px">${k[0].toUpperCase() + k.slice(1)}</button>`).join('')}</div></div>
-      <p>${sums[state.jsum]}</p></div>`}
+      <p${isTour() ? '' : ' class="muted"'}>${isTour() ? sums[state.jsum] : 'Summaries by day, week, month or year will appear here once AI is switched on. Opt-in, and only from entries you choose.'}</p></div>`}
     <div class="seg" style="overflow-x:auto">${filters.map(([k, l]) => `<button data-jf="${k}" class="${state.jfilter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     ${list.length ? list.map(entryCard).join('') : '<p class="muted" style="text-align:center;margin-top:30px">Nothing here yet 🌱</p>'}
   </div>`;
@@ -269,11 +272,11 @@ function play() {
       <button class="game" data-soon style="background:linear-gradient(135deg,#2F8F7A,#5FB39A)"><span class="ic">🃏</span><span><b>Memory match</b><br><small>2–4 players</small></span></button>
       <button class="game" data-soon style="background:linear-gradient(135deg,#E9A93C,#D9785A)"><span class="ic">🧠</span><span><b>Family trivia</b><br><small>Daily duel</small></span></button>
     </div>
-    <div class="card"><h3 style="font-size:17px">🏆 This week</h3>
+    ${isTour() ? `<div class="card"><h3 style="font-size:17px">🏆 This week</h3>
       <div class="today-item"><span class="when">🥇</span><span class="what">Anya · 7 wins</span></div>
       <div class="today-item"><span class="when">🥈</span><span class="what">Dad · 5 wins</span></div>
       <div class="today-item"><span class="when">🥉</span><span class="what">Leo · 4 wins (and 1 very creative rule)</span></div>
-    </div>
+    </div>` : `<div class="card"><h3 style="font-size:17px">🏆 This week</h3><p class="muted small" style="margin:6px 0 2px">No games yet this week. Start one above!</p></div>`}
   </div>`;
 }
 function ttt() {
@@ -363,7 +366,7 @@ function openCall(kind) {
         <div class="pip ${!cam && small === me ? 'off' : ''}" id="pip"><div class="vid" style="background:${tileBg(small)}"><span class="face">${sharing && small === me ? '🖥️' : animal(small.face)}</span></div></div>`;
     }
     el.innerHTML = `<div class="feed">${feed}
-      <div class="head"><h3>${mode === 'group' ? NEST : other.name}</h3><div class="e2e">🔐 End-to-end encrypted${mode === 'group' ? ' · 4 people' : ' · 00:42'}</div></div>
+      <div class="head"><h3>${mode === 'group' ? esc(NEST_NAME()) : esc(other.name)}</h3><div class="e2e">🔐 End-to-end encrypted${mode === 'group' ? ` · ${FAMILY.length} people` : ' · 00:42'}</div></div>
       ${sharing ? '<div class="sharebar">🖥️ You are sharing your screen · Stop</div>' : ''}</div>
       <div class="controls">
         <button data-c="mic" class="${mic ? '' : 'off'}" title="Mute">${mic ? '🎙️' : '🔇'}</button>
@@ -1031,7 +1034,7 @@ document.addEventListener('click', e => {
   if (d.chat) { state.chat = d.chat; render(); return; }
   if (d.jf) { state.jfilter = d.jf; render(); return; }
   if (d.sum) { state.jsum = d.sum; render(); return; }
-  if (d.call) { openCall(d.call); return; }
+  if (d.call) { if (!isTour()) { toast('Calls are coming soon 📞 Try them in the tour for now.'); return; } openCall(d.call); return; }
   if (d.new) { openSheet(d.new); return; }
   if (d.react) { store.react(d.react, !ANNOUNCE.reacts[d.react].includes(state.me)); return; }
   if ('game' in d) { doodle.reset(); state.game = d.game || null; render(); scrollTo(0, 0); return; }
