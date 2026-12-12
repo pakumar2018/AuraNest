@@ -154,7 +154,7 @@ function home() {
     <div class="tiles">
       <button class="tile" data-tab="calls"><span class="ic" style="background:#DDF5EF">📞</span>Call</button>
       <button class="tile" data-tab="journal"><span class="ic" style="background:#FBE3E1">📒</span>Journal</button>
-      <button class="tile" data-tab="play"><span class="ic" style="background:#FFF0C7">🎨</span>Play</button>
+      <button class="tile" data-tab="play"><span class="ic" style="background:#FFF0C7">🎮</span>Play</button>
       <button class="tile" data-tab="board"><span class="ic" style="background:#E8F2FF">📅</span>Board</button>
     </div>
     ${ANNOUNCE.text ? `<div class="card announce"><span class="pin">📌</span>
@@ -985,7 +985,7 @@ function stopScan() {
 }
 
 // ---------- shell ----------
-const TABS = [['home', '🏡', 'Home'], ['chat', '💬', 'Chat'], ['calls', '📞', 'Calls'], ['journal', '📒', 'Journal'], ['board', '📅', 'Board'], ['play', '🎨', 'Play']];
+const TABS = [['home', '🏡', 'Home'], ['chat', '💬', 'Chat'], ['calls', '📞', 'Calls'], ['journal', '📒', 'Journal'], ['board', '📅', 'Board'], ['play', '🎮', 'Play']];
 const TITLES = { get home() { return NEST_NAME(); }, chat: 'Chat', calls: 'Calls', journal: 'Journal', board: 'Family Board', play: 'Play', nest: 'My Nest' };
 function render() {
   document.body.dataset.season = season();
