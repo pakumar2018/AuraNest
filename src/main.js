@@ -18,6 +18,9 @@ const NEST_NAME = () => store.nestName || 'Our Nest';
 let savedSeason = 'auto'; try { savedSeason = localStorage.getItem('nest-season') || 'auto'; } catch {}
 // The tour ("made-up family") shows sample content; a real Nest shows only what really happened.
 const isTour = () => state.trial;
+// Events from the start of today onward (the Board and Home only list what's still coming).
+const upcoming = () => { const t = new Date(); t.setHours(0, 0, 0, 0); return EVENTS.filter(canSee).filter(e => e.at >= t); };
+const noEvents = '<p class="muted small" style="margin:6px 0 2px">Nothing coming up. Add an event or reminder on the Board.</p>';
 const state = { trial: false, season: savedSeason, me: null, tab: 'home', chat: 'family', jfilter: 'all', jsum: 'week', screen: 'welcome', ttt: Array(9).fill(''), game: null, store: 'drive' };
 const isKid = () => who(state.me).role === 'kid';
 
@@ -142,7 +145,7 @@ function welcome() {
 
 function home() {
   const me = who(state.me);
-  const today = EVENTS.filter(canSee).slice(0, 3);
+  const today = upcoming().slice(0, 3);
   const r = ANNOUNCE.reacts;
   return `${isKid() && isTour() ? `<div class="kidbanner"><span class="star">⭐</span><span>Hi ${me.name}! You have 2 stars this week. Draw something today?</span></div>` : ''}
   <div class="scene">${scene()}${snow(22)}<div class="txt"><p>${todayText()} · ${SEASON_ICON[season()]}</p><h2>${greeting()}, ${esc(me.name)} ${me.photo ? '' : animal(me.face)}</h2></div></div>
@@ -161,7 +164,7 @@ function home() {
     </div>` : ''}
     <div class="card">
       <div class="sec-title" style="margin-top:0"><h2>Coming up</h2><button class="link" data-tab="board">See all</button></div>
-      ${today.map(e => `<div class="today-item"><span class="when">${e.mon} ${e.d}</span><span class="what">${esc(e.title)}<br><span class="muted small">${esc(e.sub)}</span></span></div>`).join('')}
+      ${today.length ? today.map(e => `<div class="today-item"><span class="when">${e.mon} ${e.d}</span><span class="what">${esc(e.title)}<br><span class="muted small">${esc(e.sub)}</span></span></div>`).join('') : noEvents}
     </div>
     ${isKid() ? '' : !isTour() ? `<div class="card recap"><span class="chip ai">✨ AI recap · this week</span>
       <p class="muted">Your weekly recap will appear here once AI is switched on. It only ever uses <b>your</b> entries, and it's opt-in.</p></div>` : `<div class="card recap"><span class="chip ai">✨ AI recap · this week</span>
@@ -243,20 +246,26 @@ function entryCard(e) {
 }
 
 function board() {
-  const evs = EVENTS.filter(canSee);
+  const evs = EVENTS.filter(canSee), now = new Date();
+  state.cal ??= { y: now.getFullYear(), m: now.getMonth() };
+  const { y, m } = state.cal;
+  const lead = new Date(y, m, 1).getDay(), inMonth = new Date(y, m + 1, 0).getDate(), prevLast = new Date(y, m, 0).getDate();
+  const isThisMonth = y === now.getFullYear() && m === now.getMonth();
   const days = [];
-  for (let i = 0; i < 1; i++) days.push(`<div class="d out">30</div>`);
-  for (let d = 1; d <= 31; d++) {
-    const dots = evs.filter(e => e.d === d).map(e => `<i style="background:${e.dot}"></i>`).join('');
-    days.push(`<div class="d ${d === 10 ? 'today' : ''}">${d}${dots ? `<span class="dots">${dots}</span>` : ''}</div>`);
+  for (let i = lead - 1; i >= 0; i--) days.push(`<div class="d out">${prevLast - i}</div>`);
+  for (let d = 1; d <= inMonth; d++) {
+    const dots = evs.filter(e => e.at.getFullYear() === y && e.at.getMonth() === m && e.at.getDate() === d).map(e => `<i style="background:${e.dot}"></i>`).join('');
+    days.push(`<div class="d ${isThisMonth && d === now.getDate() ? 'today' : ''}">${d}${dots ? `<span class="dots">${dots}</span>` : ''}</div>`);
   }
-  for (let i = 1; i <= 3; i++) days.push(`<div class="d out">${i}</div>`);
+  for (let i = 1; days.length % 7; i++) days.push(`<div class="d out">${i}</div>`);
+  const title = new Date(y, m, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  const soon = upcoming();
   return `<div class="pad stack" style="padding-top:8px">
     ${ANNOUNCE.text ? `<div class="card announce"><span class="pin">📌</span><span class="chip fam">📣 Announcement · ${esc(who(ANNOUNCE.by).name)}</span><p>${esc(ANNOUNCE.text)}</p></div>` : ''}
-    <div class="card"><div class="sec-title" style="margin-top:0"><h2>December 2026</h2><span class="muted small">‹ ›</span></div>
+    <div class="card"><div class="sec-title" style="margin-top:0"><h2>${title}</h2><div class="calnav">${isThisMonth ? '' : '<button data-calnav="0">Today</button>'}<button data-calnav="-1" aria-label="Previous month">‹</button><button data-calnav="1" aria-label="Next month">›</button></div></div>
       <div class="cal">${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(d => `<div class="dow">${d}</div>`).join('')}${days.join('')}</div></div>
     <div class="card"><h2 style="font-size:19px;margin-bottom:4px">Coming up</h2>
-      ${evs.map(e => `<div class="ev"><div class="date">${e.mon}<b>${e.d}</b></div><div class="info"><b>${esc(e.title)}</b><br><span class="muted small">${esc(e.sub)}</span>${e.count ? `<div class="count">🎈 ${e.count}</div>` : ''}</div>${e.vis === 'parents' ? visChip('parents') : ''}</div>`).join('')}
+      ${soon.length ? soon.map(e => `<div class="ev"><div class="date">${e.mon}<b>${e.d}</b></div><div class="info"><b>${esc(e.title)}</b><br><span class="muted small">${esc(e.sub)}</span>${e.count ? `<div class="count">🎈 ${e.count}</div>` : ''}</div>${e.vis === 'parents' ? visChip('parents') : ''}</div>`).join('') : noEvents}
     </div>
     <div style="display:flex;gap:10px"><button class="btn primary" style="flex:1" data-new="event">＋ Event or reminder</button>${isKid() ? '' : '<button class="btn" style="flex:1" data-new="announce">📣 Announce</button>'}</div>
   </div>`;
@@ -1034,6 +1043,11 @@ document.addEventListener('click', e => {
   if (d.chat) { state.chat = d.chat; render(); return; }
   if (d.jf) { state.jfilter = d.jf; render(); return; }
   if (d.sum) { state.jsum = d.sum; render(); return; }
+  if (d.calnav !== undefined) {
+    const n = new Date(), c = state.cal ?? { y: n.getFullYear(), m: n.getMonth() };
+    state.cal = +d.calnav === 0 ? { y: n.getFullYear(), m: n.getMonth() } : (({ y, m }) => ({ y: y + Math.floor((m + +d.calnav) / 12), m: ((m + +d.calnav) % 12 + 12) % 12 }))(c);
+    render(); return;
+  }
   if (d.call) { if (!isTour()) { toast('Calls are coming soon 📞 Try them in the tour for now.'); return; } openCall(d.call); return; }
   if (d.new) { openSheet(d.new); return; }
   if (d.react) { store.react(d.react, !ANNOUNCE.reacts[d.react].includes(state.me)); return; }

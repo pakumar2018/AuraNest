@@ -424,3 +424,8 @@ body[data-season="spring"] .chip.par, body[data-season="summer"] .chip.par, body
 .faces button { display: grid; place-items: center; padding: 4px; }
 .faces button .animal { width: 86%; height: 86%; }
 .scene h2 .animal { vertical-align: -0.18em; filter: drop-shadow(0 3px 6px #0003); }
+
+/* Calendar month buttons */
+.calnav { display: flex; gap: 6px; align-items: center; }
+.calnav button { min-width: 34px; height: 34px; padding: 0 10px; border-radius: 12px; border: 2px solid var(--line); background: var(--card); font: 700 16px var(--head); color: var(--ink); }
+.calnav button[data-calnav="0"] { font-size: 13px; }

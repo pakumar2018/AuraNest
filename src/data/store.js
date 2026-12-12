@@ -78,12 +78,14 @@ export const store = {
     await entry(mom, 'me', 'voice', { when: 'Today', title: 'Evening thoughts', note: 'Long day at work. The kids made me laugh at dinner.', len: '1:24', mood: '😌' });
     await entry(anya, 'family', 'photo', { when: 'Today', title: 'My rainbow cat', note: 'I used 7 colours. Ms. Patel said it was the best one!', thumb: '🐱', bg: 'linear-gradient(135deg,#FFD9A8,#FFB8C6)', mood: '🤩' });
     const ev = (d, vis, at, title, sub, dot, count) => d.send('Event', { vis, data: { at, title, sub, dot, count } });
-    await ev(mom, 'family', '2026-12-12T10:00', 'Soccer practice', 'Anya · 10:00 AM', '#2F8F7A');
-    await ev(dad, 'family', '2026-12-14T09:00', 'Pancake Saturday 🥞', 'Everyone · 9:00 AM', '#F2B544');
-    await ev(mom, 'family', '2026-12-15T16:00', 'Dentist', 'Leo · 4:00 PM', '#6FA8DC');
-    await ev(dad, 'parents', '2026-12-18T20:30', 'Plan Anya\'s surprise party', 'Parents only · 8:30 PM', '#D94F5C');
-    await ev(mom, 'family', '2026-12-21T12:00', '🎂 Grandma\'s birthday', 'Every year · call her!', '#8C6BB1', 'in 11 days');
-    await ev(mom, 'family', '2026-12-25T08:00', '🎄 Christmas', 'Every year', '#2F8F7A', 'in 15 days');
+    // Dated from today, so the tour always has something coming up.
+    const day = (n, h) => { const d = new Date(); d.setDate(d.getDate() + n); d.setHours(h, 0, 0, 0); return d.toISOString(); };
+    await ev(mom, 'family', day(0, 18), 'Soccer practice', 'Anya · 6:00 PM', '#2F8F7A');
+    await ev(dad, 'family', day(2, 9), 'Pancake breakfast 🥞', 'Everyone · 9:00 AM', '#F2B544');
+    await ev(mom, 'family', day(3, 16), 'Dentist', 'Leo · 4:00 PM', '#6FA8DC');
+    await ev(dad, 'parents', day(6, 20), 'Plan Anya\'s surprise party', 'Parents only · 8:00 PM', '#D94F5C');
+    await ev(mom, 'family', day(9, 12), '🎂 Grandma\'s birthday', 'Every year · call her!', '#8C6BB1', 'in 9 days');
+    await ev(mom, 'family', day(13, 19), '🎉 Family movie night', 'Everyone · 7:00 PM', '#2F8F7A', 'in 13 days');
     const ann = await dad.send('Announcement', { vis: 'family', data: { text: 'Grandparents are visiting this weekend! Rooms tidy by Friday please 🧹😄' } });
     for (const [d, emoji] of [[mom, '👍'], [anya, '👍'], [leo, '❤️']]) await d.send('Reaction', { vis: 'family', targetId: ann.id, data: { emoji, on: true } });
     services = { [mom.me.id]: mom, [dad.me.id]: dad, [anya.me.id]: anya, [leo.me.id]: leo };
