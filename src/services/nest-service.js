@@ -234,10 +234,11 @@ export function createNestService({ transport, keystore, deviceLabel = 'This dev
     async refresh() { return load(S.nest.id); },
 
     // ---------- encrypted family records ----------
-    async send(model, { vis = 'family', data, ...extra }) {
+    // id: only when restoring a backup, to put an item back under its original id (sealed into its encryption).
+    async send(model, { id: keepId, vis = 'family', data, ...extra }) {
       ready();
       if (!FAMILY_MODELS.includes(model)) throw new Error('Unknown record type ' + model);
-      const id = uuid();
+      const id = typeof keepId === 'string' && /^[0-9a-f-]{36}$/i.test(keepId) ? keepId : uuid();
       const payload = await C.encryptItem({ id, nest: S.nest, me: S.me, vis, data });
       await transport.create(model, { id, nestId: S.nest.id, vis, payload, readers: readersFor(vis), ...extra });
       return { id, author: S.me.id, vis, data, ...extra };

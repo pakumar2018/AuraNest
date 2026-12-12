@@ -8,6 +8,8 @@ import { createDoodle } from './doodle.js';
 import { store, FAMILY, MESSAGES, ENTRIES, EVENTS, ANNOUNCE } from './data/store.js';
 import * as auth from './services/auth.js';
 import { backend } from './services/backend.js';
+import * as backup from './services/backup.js';
+import { createDrive } from './services/drive.js';
 import { createGen3Transport } from './services/gen3-transport.js';
 import { createNestService } from './services/nest-service.js';
 import { browserKeystore } from './services/keystore.js';
@@ -131,7 +133,7 @@ function welcome() {
     <div class="promise">
       <div>🔐 <span>End-to-end encrypted. Even we can't read it.</span></div>
       <div>🚫 <span>No ads. No tracking. Ever.</span></div>
-      <div>☁️ <span>Saved where <u>you</u> choose: Drive, Aura cloud or this device</span></div>
+      <div>☁️ <span>Kept in your private Aura cloud, with backups to <u>your</u> Google Drive or this device</span></div>
     </div>
     <button class="btn primary block" data-go="register">Create an account</button>
     <button class="btn block" data-go="signin">Sign in</button>
@@ -331,6 +333,81 @@ function squarePhoto(file, size) {
 }
 const saveProfile = patch => store.updateProfile(patch).then(() => toast('Profile saved 🔐')).catch(e => toast(e.message));
 
+// ---------- where the Nest is saved: Aura cloud (live), Google Drive and this device (backups) ----------
+const drive = createDrive();
+function storageCard() {
+  const tour = isTour(), d = state.drive || {};
+  const driveBtns = tour ? '<span class="muted small">Not in the tour</span>'
+    : !drive.available() ? '<span class="chip me">Coming soon</span>'
+    : drive.connected() ? `<button class="tb" data-bk="drive-save">Back up now</button><button class="tb" data-bk="drive-restore">Restore</button><button class="tb" data-bk="drive-off">Disconnect</button>`
+    : '<button class="tb" data-bk="drive-on">Connect Google Drive</button>';
+  return `<div class="card"><h3 style="font-size:17px;margin-bottom:10px">Where your Nest is saved</h3><div class="saves">
+    <div class="save"><span class="ic">🔐</span><div><b>Aura cloud</b> <span class="chip fam">On</span><p class="muted small">Your family's live copy, so everyone's phones stay in sync. End-to-end encrypted: we can't read it.</p></div></div>
+    <div class="save"><span class="ic">🟢</span><div><b>My Google Drive</b>${d.last ? ` <span class="muted small">· last backup ${esc(when(d.last))}</span>` : ''}<p class="muted small">A locked backup in an “Aura Nest backups” folder in <b>your</b> Drive. Aura Nest can only see files it made.</p><div class="btnrow">${driveBtns}</div></div></div>
+    <div class="save"><span class="ic">📱</span><div><b>This device</b><p class="muted small">A locked backup file on your phone or computer. Save it to Files, iCloud, a USB stick: anywhere you trust.</p><div class="btnrow"><button class="tb" data-bk="device-save">Save a backup</button><button class="tb" data-bk="device-restore">Restore from a file</button></div></div></div>
+  </div><p class="muted small" style="margin:10px 0 0">🔑 Backups are locked with a passphrase you choose. Without it nobody can open them, not even us, so keep it somewhere safe.</p></div>`;
+}
+function safetyCard() {
+  const codes = state.safety || [];
+  return `<div class="card"><h3 style="font-size:17px">🔐 Safety codes</h3><p class="muted small" style="margin:4px 0 10px">Compare your code with each person, in person. If the numbers match on both phones, nobody is listening in.</p>
+    ${codes.length ? codes.map(c => `<div class="mem" style="align-items:flex-start">${av(c.m, 'sm')}<span class="nm" style="font-size:15px">With ${esc(c.m.name)}<div class="safety" style="margin-top:6px">${esc(c.code)}</div></span></div>`).join('')
+      : '<p class="muted small" style="margin:0">Your codes appear here once someone else has joined your Nest.</p>'}</div>`;
+}
+const passFields = (confirm = true) => field('Backup passphrase', 'name="pass" type="password" autocomplete="new-password" required', backup.PASSPHRASE_HINT[0].toUpperCase() + backup.PASSPHRASE_HINT.slice(1) + '.') +
+  (confirm ? field('Type it again', 'name="pass2" type="password" autocomplete="new-password" required') : '');
+const restoredText = r => [r.added ? `${r.added} item${r.added === 1 ? '' : 's'} put back` : 'Nothing was missing', r.alreadyThere ? `${r.alreadyThere} already there` : '', r.othersItems ? `${r.othersItems} by other members (they restore their own)` : '', r.failed ? `${r.failed} couldn’t be restored` : ''].filter(Boolean).join(' · ');
+
+function openSaveBackup(where) {
+  const w = sheet(`<h2>${where === 'drive' ? '🟢 Back up to Google Drive' : '📱 Save a backup'}</h2>
+    <p class="muted">Everything you can see in your Nest, locked with a passphrase. You'll need the passphrase to restore it.</p>
+    <form class="authform" novalidate>${passFields()}${errLine}
+      <div style="display:flex;gap:10px"><button type="button" class="btn" style="flex:1" data-close>Cancel</button><button class="btn primary" style="flex:2">${where === 'drive' ? 'Save to my Drive' : 'Save backup'}</button></div></form>`);
+  const f = w.querySelector('form');
+  f.addEventListener('submit', e => { e.preventDefault(); e.stopPropagation(); busy(f, async () => {
+    const v = Object.fromEntries(new FormData(f));
+    if (v.pass !== v.pass2) throw new Error('The two passphrases don’t match.');
+    const data = await backup.makeBackup(store.service);
+    const text = await backup.lockBackup(data, v.pass), name = backup.backupFileName(NEST_NAME());
+    if (where === 'drive') { await drive.upload(name, text); state.drive = { ...(state.drive || {}), last: Date.now() }; }
+    else if ((await backup.saveToDevice(text, name)) === 'cancelled') return;
+    w.remove(); refreshView(); toast(`Backup saved 🔑 ${backup.countItems(data)} items`);
+  }); });
+}
+
+function openRestore(where) {
+  const w = sheet(`<h2>↩️ Restore from a backup</h2>
+    <p class="muted">This puts back <b>your own</b> posts and entries that are missing. Nothing is deleted, and other members restore theirs.</p>
+    <form class="authform" novalidate>
+      ${where === 'drive' ? '<div class="pick" data-files><p class="muted small">Looking in your Drive…</p></div>' : field('Backup file', 'name="file" type="file" accept=".auranest,application/json" required')}
+      ${passFields(false)}${errLine}
+      <div style="display:flex;gap:10px"><button type="button" class="btn" style="flex:1" data-close>Cancel</button><button class="btn primary" style="flex:2">Restore</button></div></form>`);
+  const f = w.querySelector('form');
+  if (where === 'drive') drive.list().then(files => {
+    w.querySelector('[data-files]').innerHTML = files.length
+      ? files.map((x, i) => `<label class="pickrow"><input type="radio" name="fileId" value="${esc(x.id)}" ${i ? '' : 'checked'}> ${esc(x.name)}</label>`).join('')
+      : '<p class="muted small">No backups in your Drive yet.</p>';
+  }).catch(e => showErr(w.querySelector('.sheet'), e.message));
+  f.addEventListener('submit', e => { e.preventDefault(); e.stopPropagation(); busy(f, async () => {
+    const v = new FormData(f);
+    let text;
+    if (where === 'drive') { if (!v.get('fileId')) throw new Error('Pick a backup first.'); text = await drive.download(v.get('fileId')); }
+    else { const file = v.get('file'); if (!file?.size) throw new Error('Choose your backup file first.'); text = await file.text(); }
+    const data = await backup.unlockBackup(text, v.get('pass'));
+    const r = await backup.restoreBackup(store.service, data);
+    await store.reload();
+    w.remove(); refreshView(); toast(restoredText(r));
+  }); });
+}
+
+async function onBackup(action, el) {
+  if (action === 'device-save') return openSaveBackup('device');
+  if (action === 'device-restore') return openRestore('device');
+  if (action === 'drive-save') return openSaveBackup('drive');
+  if (action === 'drive-restore') return openRestore('drive');
+  if (action === 'drive-on') return busy(el, async () => { await drive.connect(); refreshView(); toast('Google Drive connected 🟢'); });
+  if (action === 'drive-off') { await drive.disconnect(); refreshView(); toast('Google Drive disconnected'); }
+}
+
 function nest() {
   return `<div class="pad stack" style="padding-top:8px">
     ${profileCard()}
@@ -341,17 +418,14 @@ function nest() {
     </div>
     ${isKid() ? '' : kidsCard()}
     ${devicesCard()}
-    ${isKid() ? '' : `<div class="card"><h3 style="font-size:17px;margin-bottom:10px">Where your Nest is saved</h3><div class="store">
-      ${[['drive', '🟢', 'My Google Drive', 'In an "Aura Nest" folder you own. Aura only sees files it made.'], ['cloud', '🔐', 'Aura Private Cloud', 'Private AWS storage, just for your Nest.'], ['device', '📱', 'This device only', 'Most private. Remember to back up.']]
-        .map(([k, i, t, s]) => `<label><input type="radio" name="st" value="${k}" ${state.store === k ? 'checked' : ''}><span class="ic">${i}</span><span><b>${t}</b><br><span class="muted small">${s}</span></span></label>`).join('')}
-      </div><p class="muted small" style="margin:10px 0 0">Everything is encrypted on your device <b>before</b> it's saved, wherever you pick.</p></div>`}
+    ${isKid() ? '' : storageCard()}
     <div class="card"><h3 style="font-size:17px;margin-bottom:4px">Season look</h3><p class="muted small" style="margin:0 0 10px">Auto changes with the calendar. Everyone picks their own.</p>${seasonPicker()}</div>
-    <div class="card"><h3 style="font-size:17px">🔐 Safety code</h3><p class="muted small" style="margin:4px 0 10px">Compare this with ${esc(FAMILY.find(m => m.id !== state.me && m.role === 'parent')?.name || 'a parent')} in person. If it matches, nobody is listening in.</p>
-      <div class="safety">48213 90571 33628<br>17045 66219 80134</div></div>
+    ${safetyCard()}
     ${isKid() ? '' : `<div class="card"><h3 style="font-size:17px">Kid rules</h3>
-      <div class="mem"><span class="nm" style="font-size:15px">Kids see Family posts only</span><span class="chip fam">On</span></div>
-      <div class="mem"><span class="nm" style="font-size:15px">Kids' journals visible to parents</span><span class="chip fam">Always</span></div>
-      <div class="mem"><span class="nm" style="font-size:15px">AI Friend for kids</span><span class="chip me">Off</span></div></div>`}
+      <div class="mem"><span class="nm" style="font-size:15px">Kids see Family posts only</span><span class="chip fam">🔒 Built in</span></div>
+      <div class="mem"><span class="nm" style="font-size:15px">Kids' journals visible to parents</span><span class="chip fam">🔒 Built in</span></div>
+      <div class="mem"><span class="nm" style="font-size:15px">AI Friend for kids</span><span class="chip me">Off · coming with AI</span></div>
+      <p class="muted small" style="margin:8px 0 0">🔒 Built-in rules are part of Aura Nest's security: the database and the encryption enforce them, so nobody can switch them off.</p></div>`}
     ${state.trial ? '<button class="btn block" data-go="welcome">Exit trial</button>' : '<button class="btn block" data-auth="signout">Sign out</button>'}
   </div>`;
 }
@@ -857,7 +931,12 @@ async function loadExtras({ quiet = false } = {}) {
   if (!svc?.nest || svc.nest.pending) return;
   state.extrasAt = Date.now();
   const was = JSON.stringify([state.devices, state.kids]);
-  try { [state.devices, state.kids] = await Promise.all([svc.myDevices(), svc.kids()]); }
+  try {
+    [state.devices, state.kids] = await Promise.all([svc.myDevices(), svc.kids()]);
+    // Real safety codes, from each pair of member keys (nest-crypto safetyCode).
+    state.safety = await Promise.all(FAMILY.filter(m => m.id !== state.me && svc.nest.members.some(x => x.id === m.id && x.publicJwk))
+      .map(async m => ({ m, code: await svc.safetyCodeWith(m.id) })));
+  }
   catch (e) { if (!quiet) toast(e.message); return; }
   // Redraw only when something changed, so a background check doesn't interrupt typing.
   if (state.screen === 'app' && state.tab === 'nest' && JSON.stringify([state.devices, state.kids]) !== was) refreshView();
@@ -1043,6 +1122,7 @@ document.addEventListener('click', e => {
   if (d.chat) { state.chat = d.chat; render(); return; }
   if (d.jf) { state.jfilter = d.jf; render(); return; }
   if (d.sum) { state.jsum = d.sum; render(); return; }
+  if (d.bk) { onBackup(d.bk, t); return; }
   if (d.calnav !== undefined) {
     const n = new Date(), c = state.cal ?? { y: n.getFullYear(), m: n.getMonth() };
     state.cal = +d.calnav === 0 ? { y: n.getFullYear(), m: n.getMonth() } : (({ y, m }) => ({ y: y + Math.floor((m + +d.calnav) / 12), m: ((m + +d.calnav) % 12 + 12) % 12 }))(c);

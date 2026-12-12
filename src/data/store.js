@@ -95,6 +95,8 @@ export const store = {
   // Switch whose device we're looking at (demo), or attach a real signed-in device (live).
   async use(id) { svc = services[id]; await svc.refresh(); await reload(); live(); return svc; },
   async attach(service) { services = { [service.me.id]: service }; svc = service; await reload(); live(); },
+  // Re-read everything from the cloud (after a restore).
+  async reload() { await svc.refresh(); await reload(); },
 
   // ---------- writes (all encrypted by the service) ----------
   // Name, avatar, colour or own photo. Saved inside the member's encrypted profile, so only the Nest sees it.
