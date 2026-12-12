@@ -438,3 +438,8 @@ body[data-season="spring"] .chip.par, body[data-season="summer"] .chip.par, body
 .btnrow { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .pickrow { display: flex; gap: 8px; align-items: center; padding: 6px 0; font: 600 14px var(--body); }
 .btnrow .tb { padding: 7px 11px; border-radius: 12px; background: var(--card); border: 2px solid var(--line); font: 600 13px var(--head); color: var(--ink); cursor: pointer; }
+
+.tryai { text-align: center; display: grid; gap: 10px; padding: 22px 18px; }
+.tryai .big { font-size: 40px; }
+.tryai h3 { font-size: 19px; margin: 0; }
+.tryai p { margin: 0 0 4px; }

@@ -179,6 +179,14 @@ function chat() {
   const tabs = isKid() ? [['family', '👨‍👩‍👧 Family']] : [['family', '👨‍👩‍👧 Family'], ['parents', '👪 Parents'], ['ai', '✨ AI Friend']];
   if (isKid() && state.chat !== 'family') state.chat = 'family';
   let body;
+  if (state.chat === 'ai' && isTour()) {
+    // The tour has no account, so it never calls the real AI and shows no made-up replies.
+    return `<div class="pad" style="padding-top:6px"><div class="seg">${tabs.map(([k, l]) => `<button data-chat="${k}" class="${state.chat === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+    <div class="pad"><div class="card tryai"><div class="big">✨</div><h3>Try AI Friend in your own Nest</h3>
+      <p class="muted">Create an account and sign in to try it. Only what you type to AI Friend goes to the AI. Your family chats never do.</p>
+      <button class="btn primary block" data-go="tryAi" data-to="register">Create an account</button>
+      <button class="btn block" data-go="tryAi" data-to="signin">Sign in</button></div></div>`;
+  }
   if (state.chat === 'ai') {
     body = `<div class="ai-note">✨ AI Friend chats go to the AI to get a reply. Family chats never do.</div>
       <div class="msgs">${AI_CHAT.map(m => m.from === 'ai'
@@ -1099,6 +1107,11 @@ document.addEventListener('click', e => {
   if (d.go === 'join' || d.go === 'startNest') { go(d.go); return; }
   if (d.kidname) { const u = $('#fKidSignin [name=username]'); if (u) { u.value = d.kidname; $('#fKidSignin [name=pass]').focus(); } return; }
   if (d.fam) { familyAction(t); return; }
+  if (d.go === 'tryAi') { // from the tour: leave the made-up family, then register or sign in
+    if (!live) { toast('Sign-in opens when Aura Nest goes live. Take the tour meanwhile 👀'); return; }
+    doodle.reset(); state.trial = false; state.tab = 'home'; state.game = null; state.chat = 'family';
+    A.needsBackup = false; go(t.dataset.to); return;
+  }
   if (d.go === 'register' || d.go === 'signin') {
     if (!live) { toast('Sign-in opens when Aura Nest goes live. Take the tour meanwhile 👀'); return; }
     A.needsBackup = false; go(d.go); return;
