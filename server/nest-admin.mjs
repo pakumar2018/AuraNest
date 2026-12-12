@@ -7,7 +7,8 @@ import { KID_USERNAME } from '../src/services/rules.js';
 
 export const MAX_MEMBERS = 4;
 export const LIMITS = { ai: Number(process.env.AI_DAILY_LIMIT ?? 40), invite: 20 };
-const SHARED_MODELS = ['Member', 'Message', 'Entry', 'Event', 'Announcement', 'Reaction', 'GameMove', 'Recap', 'RecapConsent'];
+const SHARED_MODELS = ['Member', 'Message', 'Entry', 'Event', 'Announcement', 'Reaction', 'GameMove', 'Recap', 'RecapConsent',
+  'ListItem', 'ListDone', 'MealPlan', 'CheckIn', 'Capsule', 'Chore', 'ChoreDone', 'KidRule', 'Location'];
 const PAGE = 1000;
 
 export class UserError extends Error {}

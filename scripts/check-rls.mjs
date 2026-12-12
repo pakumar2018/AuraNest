@@ -103,6 +103,29 @@ await refused('nobody answers for someone else', () => as('dad', `insert into pu
 await refused('nobody can change an answer\'s fields (no column grant)', () => as('kid', `update public.records set fields = '{"answer":"no"}' where model = 'RecapConsent'`));
 await ok('the kid changes their mind: removes the answer', async () => eq((await as('kid', `delete from public.records where model = 'RecapConsent' returning id`)).rowCount, 1));
 
+// ---------- family tools ----------
+const ins = (who, model, vis, readers, fields = {}) => as(who, `insert into public.records (model, nest_id, readers, vis, payload, fields) values ($2, $1, $3, $4, '{}', $5) returning id`, [nest, model, readers, vis, JSON.stringify(fields)]);
+const ALL = '{mom,dad,kid}', PARENTS = '{mom,dad}';
+let item, chore;
+await ok('the kid adds milk to the grocery list', async () => { item = (await ins('kid', 'ListItem', 'family', ALL)).rows[0].id; });
+await ok('dad ticks it', () => ins('dad', 'ListDone', 'family', ALL, { itemId: item }));
+await refused('an item is ticked once', () => ins('mom', 'ListDone', 'family', ALL, { itemId: item }));
+await refused('a tick names its item', () => ins('mom', 'ListDone', 'family', ALL));
+await refused('a kid cannot add a chore', () => ins('kid', 'Chore', 'family', ALL));
+await ok('mom adds a chore', async () => { chore = (await ins('mom', 'Chore', 'family', ALL)).rows[0].id; });
+await ok('the kid ticks the chore today', () => ins('kid', 'ChoreDone', 'family', ALL, { choreId: chore, day: '2026-12-12' }));
+await refused('one tick per chore per day', () => ins('kid', 'ChoreDone', 'family', ALL, { choreId: chore, day: '2026-12-12' }));
+await refused('a kid cannot write a time capsule', () => ins('kid', 'Capsule', 'family', ALL, { openOn: '2030-01-01', forId: 'kid' }));
+await refused('a capsule needs its date and child', () => ins('mom', 'Capsule', 'family', ALL));
+await ok('mom seals a capsule for the kid', () => ins('mom', 'Capsule', 'family', ALL, { openOn: '2030-01-01', forId: 'kid' }));
+await refused('members cannot see capsule keys', () => as('mom', `select * from public.capsule_keys`));
+await refused('a kid cannot switch on their own rules', () => ins('kid', 'KidRule', 'family', ALL, { kidId: 'kid', rule: 'location' }));
+await ok('mom turns on location sharing for the kid', () => ins('mom', 'KidRule', 'family', ALL, { kidId: 'kid', rule: 'location' }));
+await refused('a location cannot go to the whole family', () => ins('kid', 'Location', 'family', ALL));
+await ok('the kid shares a location with parents only', () => ins('kid', 'Location', 'parents', '{mom,dad,kid}'));
+await refused('a kid cannot make a meal plan', () => ins('kid', 'MealPlan', 'family', ALL));
+await ok('a check-in goes to the family', () => ins('kid', 'CheckIn', 'family', ALL));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 await db.end(); await server.stop();
 process.exit(fail ? 1 : 0);

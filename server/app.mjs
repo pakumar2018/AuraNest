@@ -5,6 +5,7 @@ import { createClient } from '@aws-amplifygen3/backend-client-js';
 import { createServerAdmin } from '@aws-amplifygen3/auth-js/server';
 import { acceptInvite, createKidLogin, resetKidDevice, UserError } from './nest-admin.mjs';
 import { askAi } from './ai.mjs';
+import { sealCapsule, openCapsule } from './capsules.mjs';
 
 // Real connections, made on first use from the variables every deployment (and `local run`) sets.
 // service_role comes from an AWS signature (the environment's role), never from a key in the code.
@@ -81,6 +82,8 @@ export function createApp(deps) {
   route('/api/createKidLogin', async (caller, body) => createKidLogin(await get().db(), get().auth, caller, body));
   route('/api/resetKidDevice', async (caller, body) => resetKidDevice(await get().db(), get().auth, caller, body));
   route('/api/askAi', async (caller, body) => askAi(await get().db(), opts => get().generate(opts), caller, body));
+  route('/api/sealCapsule', async (caller, body) => sealCapsule(await get().db(), caller, body));
+  route('/api/openCapsule', async (caller, body) => openCapsule(await get().db(), caller, body));
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
   return app;
 }

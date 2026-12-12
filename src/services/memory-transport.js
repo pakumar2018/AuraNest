@@ -5,10 +5,15 @@
 import { hashInviteCode } from './nest-service.js';
 import { KID_USERNAME } from './rules.js';
 
-const SHARED_MODELS = ['Message', 'Entry', 'Event', 'Announcement', 'Reaction', 'GameMove', 'Member', 'Recap', 'RecapConsent'];
+const SHARED_MODELS = ['Message', 'Entry', 'Event', 'Announcement', 'Reaction', 'GameMove', 'Member', 'Recap', 'RecapConsent',
+  'ListItem', 'ListDone', 'MealPlan', 'CheckIn', 'Capsule', 'Chore', 'ChoreDone', 'KidRule', 'Location'];
 
 export function createMemoryCloud() {
   const tables = {}, subs = [], kids = new Map(); // kids: username -> { kidId, parentId, nestId }
+  // Time capsule keys stay with the "server" until the opening day. offsetDays lets tests and the tour move the clock.
+  const capsuleKeys = new Map();
+  let offsetDays = 0;
+  const today = () => new Date(Date.now() + offsetDays * 864e5).toISOString().slice(0, 10);
   const t = m => (tables[m] ||= new Map());
   const clone = x => JSON.parse(JSON.stringify(x));
   const canRead = (r, who) => r.owner === who || (r.readers || []).includes(who);
@@ -38,6 +43,14 @@ export function createMemoryCloud() {
           if (r.vis !== 'family' || !r.recapId) throw new Error('Not allowed');
           if ([...t('RecapConsent').values()].some(c => c.nestId === r.nestId && c.owner === who && c.recapId === r.recapId)) throw new Error('Already answered');
         }
+        // Family tools (migrations/20261212190000_family_tools.sql).
+        const same = (m, f) => [...t(m).values()].some(x => x.nestId === r.nestId && f(x));
+        if (['Chore', 'Capsule', 'KidRule', 'MealPlan'].includes(model) && !getNest(r.nestId).parents.includes(who)) throw new Error('Only parents can do that');
+        if (model === 'ListDone' && (r.vis !== 'family' || !r.itemId || same('ListDone', x => x.itemId === r.itemId))) throw new Error('Already ticked');
+        if (model === 'ChoreDone' && (r.vis !== 'family' || !r.choreId || !r.day || same('ChoreDone', x => x.owner === who && x.choreId === r.choreId && x.day === r.day))) throw new Error('Already ticked');
+        if (model === 'Capsule' && (!r.openOn || !r.forId)) throw new Error('Not allowed');
+        if (model === 'KidRule' && (r.vis !== 'family' || !r.kidId || !r.rule || same('KidRule', x => x.kidId === r.kidId && x.rule === r.rule))) throw new Error('Already on');
+        if (model === 'Location' && r.vis !== 'parents') throw new Error('Not allowed');
         t(model).set(r.id, r); seq++;
         for (const s of subs) if (s.model === model && s.nestId === r.nestId && canRead(r, s.who)) setTimeout(() => s.cb(clone(r)));
         return clone(r);
@@ -92,6 +105,25 @@ export function createMemoryCloud() {
           for (const [id, r] of t('KeyEnvelope')) if (r.nestId === n.id && r.recipientId === args.kidId) t('KeyEnvelope').delete(id);
           return { nestId: n.id, kidId: args.kidId, username: entry[0], login: { email: `${args.kidId}@kids.aura-nest.invalid`, password: `local-only-reset-${++users}` } };
         }
+        if (name === 'sealCapsule') {
+          const c = t('Capsule').get(args.capsuleId);
+          if (!c || c.owner !== who) throw new Error('Only the parent who wrote this capsule can seal it');
+          if (!(c.openOn > today())) throw new Error('Pick an opening day in the future');
+          if (capsuleKeys.has(c.id)) throw new Error('This capsule is already sealed');
+          capsuleKeys.set(c.id, { openOn: c.openOn, key: args.key }); return { sealed: true, openOn: c.openOn };
+        }
+        if (name === 'openCapsule') {
+          const c = t('Capsule').get(args.capsuleId), k = capsuleKeys.get(args.capsuleId);
+          if (!c || !canRead(c, who)) throw new Error('Capsule not found');
+          if (!k) throw new Error('This capsule isn’t sealed yet');
+          if (k.openOn > today()) throw new Error(`Sealed until ${k.openOn} 🔒`);
+          return { key: k.key };
+        }
+        if (name === 'askAi' && args.mode === 'meals') {
+          const n = getNest(args.nestId);
+          if (!n?.parents.includes(who)) throw new Error('Only parents can plan meals with AI');
+          return 'Mon: Veggie pasta\nTue: Tacos\nWed: Sheet-pan chicken\nThu: Soup and grilled cheese\nFri: Pizza night\nSat: Stir-fry\nSun: Roast and veggies\nShopping: pasta, tortillas, chicken, tomatoes, cheese, bread, rice, broccoli';
+        }
         if (name === 'askAi' && args.mode === 'summary') {
           const recap = t('Recap').get(args.recapId);
           if (!recap || recap.owner !== who) throw new Error('Only the parent who asked for this recap can make it');
@@ -104,7 +136,7 @@ export function createMemoryCloud() {
       },
     };
   }
-  return { server, tables };
+  return { server, tables, moveClock: days => { offsetDays = days; } };
 }
 
 export const memoryKeystore = () => { const m = new Map(); return { get: async k => m.get(k), set: async (k, v) => { m.set(k, v); }, delete: async k => { m.delete(k); } }; };

@@ -9,6 +9,7 @@ import { store, FAMILY, MESSAGES, ENTRIES, EVENTS, ANNOUNCE, RECAP } from './dat
 import * as auth from './services/auth.js';
 import { backend } from './services/backend.js';
 import * as backup from './services/backup.js';
+import * as tools from './services/family-tools.js';
 import { createDrive } from './services/drive.js';
 import { createGen3Transport } from './services/gen3-transport.js';
 import { createNestService } from './services/nest-service.js';
@@ -149,8 +150,7 @@ function home() {
   const me = who(state.me);
   const today = upcoming().slice(0, 3);
   const r = ANNOUNCE.reacts;
-  return `${isKid() && isTour() ? `<div class="kidbanner"><span class="star">⭐</span><span>Hi ${me.name}! You have 2 stars this week. Draw something today?</span></div>` : ''}
-  <div class="scene">${scene()}${snow(22)}<div class="txt"><p>${todayText()} · ${SEASON_ICON[season()]}</p><h2>${greeting()}, ${esc(me.name)} ${me.photo ? '' : animal(me.face)}</h2></div></div>
+  return `<div class="scene">${scene()}${snow(22)}<div class="txt"><p>${todayText()} · ${SEASON_ICON[season()]}</p><h2>${greeting()}, ${esc(me.name)} ${me.photo ? '' : animal(me.face)}</h2></div></div>
   <div class="family-row">${FAMILY.map(m => `<div class="m">${av(m, '', true)}<span>${m.id === state.me ? 'You' : m.name}</span></div>`).join('')}</div>
   <div class="pad stack" style="margin-top:12px">
     <div class="tiles">
@@ -164,6 +164,7 @@ function home() {
       <p>${esc(ANNOUNCE.text)}</p>
       <div class="reacts">${Object.entries(r).map(([e, ids]) => `<button data-react="${e}" class="${ids.includes(state.me) ? 'mine' : ''}">${e} ${ids.length || ''}</button>`).join('')}</div>
     </div>` : ''}
+    ${homeTools()}
     <div class="card">
       <div class="sec-title" style="margin-top:0"><h2>Coming up</h2><button class="link" data-tab="board">See all</button></div>
       ${today.length ? today.map(e => `<div class="today-item"><span class="when">${e.mon} ${e.d}</span><span class="what">${esc(e.title)}<br><span class="muted small">${esc(e.sub)}</span></span></div>`).join('') : noEvents}
@@ -288,6 +289,190 @@ async function onRecap(action, el) {
   } catch (e) { toast(e.message); if (el.isConnected) { el.disabled = false; el.innerHTML = label; } }
 }
 
+// ---------- family tools: groceries & meals, check-ins, chores & stars, time capsules, kids' location ----------
+// (src/services/family-tools.js). Read now and then so changes from other phones show up.
+const T = { groceries: [], plan: null, checkins: [], capsules: [], chores: [], stars: {}, rules: [], locs: {} };
+function toolsTick() {
+  if (Date.now() - (state.toolsAt || 0) < 8000) return;
+  state.toolsAt = Date.now();
+  loadTools().then(refreshView);
+}
+async function loadTools() {
+  const svc = store.service;
+  if (!svc?.nest || svc.nest.pending) return;
+  try {
+    const [groceries, plan, checkins, capsules, chores, stars, rules] = await Promise.all([tools.groceries(svc), tools.mealPlan(svc),
+      tools.recentCheckIns(svc), tools.capsules(svc), tools.chores(svc), tools.starsThisWeek(svc), svc.list('KidRule')]);
+    const locs = svc.me.role === 'parent' ? await tools.kidLocations(svc) : {};
+    Object.assign(T, { groceries, plan, checkins, capsules, chores, stars, rules, locs });
+  } catch { /* shown next time */ }
+}
+const reloadTools = async () => { state.toolsAt = Date.now(); await loadTools(); refreshView(); };
+const locationOnFor = id => T.rules.some(r => r.rec.rule === 'location' && r.rec.kidId === id);
+const ago = iso => { const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : when(new Date(iso)); };
+const clock = iso => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const kidsInNest = () => FAMILY.filter(m => m.role !== 'parent');
+
+// Kids' location: while a parent has it on and Aura Nest is open on the kid's phone, share every 2 minutes.
+// Never in the tour, never on a parent's phone, and nothing at all while it's off.
+function shareLocationTick() {
+  const svc = store.service;
+  if (state.trial || state.screen !== 'app' || !svc?.nest || !isKid() || !locationOnFor(state.me) || !navigator.geolocation) return;
+  navigator.geolocation.getCurrentPosition(
+    p => { state.locErr = ''; tools.shareLocation(svc, p.coords).catch(() => {}); },
+    e => { state.locErr = e.code === 1 ? 'Location is blocked on this phone. Ask a parent to help turn it on.' : ''; },
+    { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 });
+}
+setInterval(shareLocationTick, 120000);
+
+function homeTools() {
+  toolsTick();
+  const kid = isKid(), mine = T.stars[state.me];
+  const places = tools.PLACES.slice(1).map(p => `<button class="pill" data-checkin="${esc(p)}">${esc(p)}</button>`).join('');
+  const checkins = T.checkins.map(c => `<div class="today-item"><span class="when">${clock(c.createdAt)}</span><span class="what">${av(who(c.author), 'xs')} ${c.author === state.me ? 'You' : nameOf(c.author)} ${c.data.place === 'Home' ? 'got home safe' : `got to ${esc(c.data.place)}`} ✅</span></div>`).join('');
+  const kidLocs = kid ? '' : kidsInNest().filter(k => locationOnFor(k.id)).map(k => {
+    const l = T.locs[k.id];
+    return `<div class="today-item"><span class="when">📍</span><span class="what">${esc(k.name)}${l ? ` · seen ${ago(l.data.at)}${l.data.accuracy ? ` <span class="muted small">(±${l.data.accuracy} m)</span>` : ''}<br><a class="link" href="${tools.mapLink(l.data)}" target="_blank" rel="noopener noreferrer">Open on a map ↗</a>`
+      : `<br><span class="muted small">Waiting for ${esc(k.name)}'s phone. It shares while Aura Nest is open there.</span>`}</span></div>`;
+  }).join('');
+  return `${kid && mine?.stars ? `<div class="kidbanner"><span class="star">⭐</span><span>${mine.stars} star${mine.stars === 1 ? '' : 's'} this week! Great job, ${esc(who(state.me).name)}.</span></div>` : ''}
+    ${kid && locationOnFor(state.me) ? `<div class="locbadge">📍 Your mom and dad can see where you are while Aura Nest is open.${state.locErr ? `<br><b>${esc(state.locErr)}</b>` : ''}</div>` : ''}
+    <div class="card"><div class="sec-title" style="margin-top:0"><h2>Home safe</h2></div>
+      <button class="btn primary block homesafe" data-checkin="Home">✅ I'm home safe</button>
+      <div class="pills">${places}</div>
+      ${checkins || '<p class="muted small" style="margin:8px 0 0">One tap tells your family you got there. No tracking, just a quick "I\'m here".</p>'}
+    </div>
+    ${kidLocs ? `<div class="card"><h3 style="font-size:17px">Where the kids are</h3>${kidLocs}<p class="muted small" style="margin:6px 0 0">🔐 Only parents see this, end-to-end encrypted. Turn it on or off in My Nest → Kid rules.</p></div>` : ''}`;
+}
+
+function boardTabs() {
+  const tabs = [['cal', '📅 Calendar'], ['shop', '🛒 Shopping'], ['chores', '⭐ Chores'], ['caps', '💌 Letters']];
+  return `<div class="pad" style="padding-top:6px"><div class="seg segs">${tabs.map(([k, l]) => `<button data-board="${k}" class="${state.boardTab === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>`;
+}
+
+function shopping() {
+  toolsTick();
+  const list = T.groceries, plan = T.plan, parent = !isKid();
+  const rows = list.map(i => `<div class="gitem ${i.done ? 'done' : ''}">
+      <button class="tick" data-g="${i.done ? 'untick' : 'tick'}" data-id="${i.id}" aria-label="${i.done ? 'Not got' : 'Got it'}">${i.done ? '✅' : '⬜'}</button>
+      <span class="nm">${esc(i.data.text)}<small>${i.done ? `Got it · ${i.done.author === state.me ? 'you' : nameOf(i.done.author)}` : `Added by ${i.author === state.me ? 'you' : nameOf(i.author)}`}</small></span>
+      ${i.author === state.me && !i.done ? `<button class="x" data-g="del" data-id="${i.id}" aria-label="Remove">✕</button>` : ''}</div>`).join('');
+  const busy = upcoming().filter(e => e.at - Date.now() < 7 * 864e5 && e.at.getHours() >= 15).map(e => e.at.toLocaleDateString('en', { weekday: 'short' }));
+  const planCard = `<div class="card"><div class="sec-title" style="margin-top:0"><h2>This week's dinners</h2>${plan?.data.sample ? '<span class="chip">Sample</span>' : ''}</div>
+    ${plan ? `<div class="meals">${plan.data.days.map(d => `<div><b>${d.day}</b><span>${esc(d.meal)}</span></div>`).join('')}</div>
+      ${plan.data.shopping?.length ? `<button class="btn block" data-g="addplan" style="margin-top:10px">＋ Add ${plan.data.shopping.length} ingredients to the list</button>` : ''}` : '<p class="muted small">No plan yet.</p>'}
+    ${parent ? (isTour() ? `<p class="muted small" style="margin:10px 0 6px">✨ AI can plan your week's dinners and the shopping. Create an account and sign in to try it.</p><button class="btn block" data-go="tryAi" data-to="register">Create an account</button>`
+      : `<form id="fMeals" class="authform" style="margin-top:10px" novalidate>${field('Wishes for this week (optional)', 'name="wishes" placeholder="e.g. no mushrooms, one fish night, cheap"')}${errLine}
+        <input type="hidden" name="busy" value="${[...new Set(busy)].join(',')}"><button class="btn primary block">✨ Plan this week's dinners with AI</button></form>
+        <p class="muted small" style="margin:6px 0 0">The AI only gets how many of you there are, the kids' ages, which evenings are busy${busy.length ? ` (${[...new Set(busy)].join(', ')})` : ''} and your wishes. Never your calendar, list or chats.</p>`) : ''}
+  </div>`;
+  return `<div class="pad stack" style="padding-top:4px">
+    <form class="card addrow" id="fGrocery" novalidate><input name="item" placeholder="We're out of… milk, eggs" autocomplete="off" maxlength="300"><button class="btn primary">Add</button>${errLine}</form>
+    <div class="card">${rows || '<p class="muted small" style="margin:0">The list is empty. Add what you\'re out of and everyone sees it.</p>'}</div>
+    ${planCard}</div>`;
+}
+
+function choresView() {
+  toolsTick();
+  const parent = !isKid();
+  const starRows = FAMILY.filter(m => T.stars[m.id]).map(m => `<div class="mem">${av(m, 'sm')}<span class="nm" style="font-size:15px">${m.id === state.me ? 'You' : esc(m.name)}</span><span class="chip star">⭐ ${T.stars[m.id].stars}</span></div>`).join('');
+  const rows = T.chores.filter(c => parent || c.data.forId === 'anyone' || c.data.forId === state.me).map(c => {
+    const mineDone = c.doneBy.find(d => d.author === state.me), forMe = c.data.forId === 'anyone' || c.data.forId === state.me;
+    const doneTxt = c.doneBy.length ? `Done by ${c.doneBy.map(d => d.author === state.me ? 'you' : nameOf(d.author)).join(', ')}` : '';
+    return `<div class="gitem ${c.doneBy.length && c.data.forId !== 'anyone' ? 'done' : ''}">
+      ${forMe ? `<button class="tick" data-c="${mineDone ? 'untick' : 'tick'}" data-id="${c.id}">${mineDone ? '✅' : '⬜'}</button>` : '<span class="tick">👀</span>'}
+      <span class="nm">${esc(c.data.title)} <span class="stars">${'⭐'.repeat(c.data.stars)}</span><small>${c.data.forId === 'anyone' ? 'Anyone' : `For ${c.data.forId === state.me ? 'you' : nameOf(c.data.forId)}`} · ${tools.REPEATS[c.data.repeat]}${doneTxt ? ` · ${doneTxt}` : ''}</small></span>
+      ${c.author === state.me ? `<button class="x" data-c="del" data-id="${c.id}" aria-label="Remove">✕</button>` : ''}</div>`;
+  }).join('');
+  const kids = kidsInNest();
+  return `<div class="pad stack" style="padding-top:4px">
+    <div class="card"><h3 style="font-size:17px">Stars this week</h3>${starRows || '<p class="muted small" style="margin:4px 0 0">No stars yet this week. Tick a chore to earn some!</p>'}
+      <p class="muted small" style="margin:6px 0 0">⭐ Stars go into the family recap, for everyone who says yes to it.</p></div>
+    <div class="card">${rows || '<p class="muted small" style="margin:0">No chores yet.</p>'}</div>
+    ${parent ? `<form class="card authform" id="fChore" novalidate><h3 style="font-size:17px">＋ Add a chore</h3>
+      ${field('Chore', 'name="title" required maxlength="60" placeholder="e.g. Feed the cat"')}
+      <div class="row3"><label class="fld"><span>Stars</span><select name="stars">${[1, 2, 3, 4, 5].map(n => `<option value="${n}" ${n === 2 ? 'selected' : ''}>${'⭐'.repeat(n)}</option>`).join('')}</select></label>
+      <label class="fld"><span>For</span><select name="forId"><option value="anyone">Anyone</option>${kids.map(k => `<option value="${k.id}">${esc(k.name)}</option>`).join('')}</select></label>
+      <label class="fld"><span>How often</span><select name="repeat">${Object.entries(tools.REPEATS).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label></div>
+      ${errLine}<button class="btn primary block">Add chore</button></form>` : ''}</div>`;
+}
+
+function capsulesView() {
+  toolsTick();
+  const rows = T.capsules.map(c => {
+    const mineToOpen = c.rec.forId === state.me || c.author === state.me;
+    const day = new Date(c.rec.openOn + 'T12:00').toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+    return `<div class="capsule ${c.ready ? 'ready' : ''}"><span class="env">${c.ready ? '💌' : '🔒'}</span>
+      <span class="nm"><b>${esc(c.data.title)}</b><small>For ${c.rec.forId === state.me ? 'you' : nameOf(c.rec.forId)} · from ${c.author === state.me ? 'you' : nameOf(c.author)} · ${c.ready ? 'ready to open' : `opens ${day}`}</small></span>
+      ${c.ready && mineToOpen ? `<button class="btn primary" data-cap="open" data-id="${c.id}">Open</button>` : ''}</div>`;
+  }).join('');
+  return `<div class="pad stack" style="padding-top:4px">
+    <div class="card"><h3 style="font-size:17px">💌 Time capsule letters</h3>
+      <p class="muted small" style="margin:4px 0 10px">Write a letter today, for a day far away: a 10th birthday, a first day of school. It's locked twice: end-to-end encrypted, and sealed by Aura Nest until that day. Nobody can open it early, not even you.</p>
+      ${rows || '<p class="muted small">No letters yet.</p>'}</div>
+    ${isKid() ? '' : '<button class="btn primary block" data-cap="write">✍️ Write a time capsule letter</button>'}</div>`;
+}
+
+function openWriteCapsule() {
+  const tomorrow = tools.localDay(new Date(Date.now() + 864e5));
+  const w = sheet(`<h2>✍️ A letter for later</h2>
+    <form class="authform" novalidate>
+      <label class="fld"><span>For</span><select name="forId">${FAMILY.map(m => `<option value="${m.id}" ${m.role !== 'parent' ? 'selected' : ''}>${m.id === state.me ? 'Me' : esc(m.name)}</option>`).join('')}</select></label>
+      ${field('Opens on', `name="openOn" type="date" min="${tomorrow}" required`, 'For example their 10th or 18th birthday.')}
+      ${field('Title', 'name="title" maxlength="80" placeholder="For your 10th birthday 🎂"')}
+      <label class="fld"><span>Your letter</span><textarea name="letter" rows="7" maxlength="20000" required placeholder="Dear…"></textarea></label>
+      <p class="muted small">📷 Photos and videos in letters are coming soon.</p>${errLine}
+      <div style="display:flex;gap:10px"><button type="button" class="btn" style="flex:1" data-close>Cancel</button><button class="btn primary" style="flex:2">Seal it 🔒</button></div></form>`);
+  const f = w.querySelector('form');
+  f.addEventListener('submit', e => { e.preventDefault(); e.stopPropagation(); busy(f, async () => {
+    if (isTour()) throw new Error('Create an account and sign in to write real letters. The tour can\'t seal them.');
+    const v = Object.fromEntries(new FormData(f));
+    await tools.writeCapsule(store.service, v);
+    w.remove(); await reloadTools(); toast(`Sealed until ${v.openOn} 🔒`);
+  }); });
+}
+async function openCapsuleLetter(id, el) {
+  const c = T.capsules.find(x => x.id === id); if (!c) return;
+  el.disabled = true;
+  try {
+    const text = await tools.openCapsule(store.service, c);
+    sheet(`<h2>💌 ${esc(c.data.title)}</h2><p class="muted small">From ${c.author === state.me ? 'you' : nameOf(c.author)}, written ${new Date(c.createdAt).toLocaleDateString()}</p>
+      <div class="letter">${esc(text).replace(/\n/g, '<br>')}</div><button class="btn block" data-close>Close</button>`);
+  } catch (e) { toast(e.message); } finally { if (el.isConnected) el.disabled = false; }
+}
+
+async function onTool(kind, action, id, el) {
+  const svc = store.service;
+  const label = el.innerHTML; el.disabled = true;
+  try {
+    if (kind === 'g') {
+      const item = T.groceries.find(i => i.id === id);
+      if (action === 'tick') await tools.tickItem(svc, item);
+      if (action === 'untick') await tools.untickItem(svc, item);
+      if (action === 'del') await tools.removeItem(svc, item);
+      if (action === 'addplan') { const added = await tools.addItems(svc, T.plan.data.shopping.join(',')); toast(added.length ? `Added ${added.length} to the list 🛒` : 'They\'re all on the list already'); }
+    }
+    if (kind === 'c') {
+      const chore = T.chores.find(c => c.id === id);
+      if (action === 'tick') { await tools.tickChore(svc, chore); toast(`+${chore.data.stars} ⭐ Nice work!`); }
+      if (action === 'untick') await tools.untickChore(svc, chore);
+      if (action === 'del') await tools.removeChore(svc, chore);
+    }
+    if (kind === 'checkin') { await tools.checkIn(svc, action); toast(action === 'Home' ? 'Your family knows you\'re home safe ✅' : `Checked in: ${action} ✅`); }
+    if (kind === 'loc') { await tools.setLocation(svc, id, action === 'on'); toast(action === 'on' ? `Location on. ${nameOf(id)} will see that it's on.` : 'Location sharing is off.'); }
+    await reloadTools();
+  } catch (e) { toast(e.message); }
+  finally { if (el.isConnected) { el.disabled = false; el.innerHTML = label; } }
+}
+
+function kidRulesLocation() {
+  const kids = kidsInNest();
+  if (!kids.length) return '';
+  return kids.map(k => { const on = locationOnFor(k.id); return `<div class="mem"><span class="nm" style="font-size:15px">📍 ${esc(k.name)}'s location for parents</span>
+    <button class="chip ${on ? 'fam' : 'me'}" data-loc="${on ? 'off' : 'on'}" data-id="${k.id}">${on ? 'On · turn off' : 'Off · turn on'}</button></div>`; }).join('') +
+    '<p class="muted small" style="margin:6px 0 0">📍 Shares while Aura Nest is open on their phone, every 2 minutes, end-to-end encrypted for parents only. They always see that it\'s on. Only the latest place is kept.</p>';
+}
+
 function journal() {
   const filters = [['all', 'Everyone'], ['mine', 'Mine'], ...FAMILY.filter(m => m.id !== state.me && !(isKid() && m.role === 'parent' && false)).map(m => [m.id, m.name])];
   const list = ENTRIES.filter(canSee).filter(e => state.jfilter === 'all' || (state.jfilter === 'mine' ? e.by === state.me : e.by === state.jfilter));
@@ -315,6 +500,11 @@ function entryCard(e) {
 }
 
 function board() {
+  state.boardTab ??= 'cal';
+  if (state.boardTab !== 'cal') return boardTabs() + { shop: shopping, chores: choresView, caps: capsulesView }[state.boardTab]();
+  return boardTabs() + calendarView();
+}
+function calendarView() {
   const evs = EVENTS.filter(canSee), now = new Date();
   state.cal ??= { y: now.getFullYear(), m: now.getMonth() };
   const { y, m } = state.cal;
@@ -492,6 +682,7 @@ function nest() {
       <div class="mem"><span class="nm" style="font-size:15px">Kids see Family posts only</span><span class="chip fam">🔒 Built in</span></div>
       <div class="mem"><span class="nm" style="font-size:15px">Kids' journals visible to parents</span><span class="chip fam">🔒 Built in</span></div>
       <div class="mem"><span class="nm" style="font-size:15px">AI Friend for kids</span><span class="chip me">Off · coming with AI</span></div>
+      ${kidRulesLocation()}
       <p class="muted small" style="margin:8px 0 0">🔒 Built-in rules are part of Aura Nest's security: the database and the encryption enforce them, so nobody can switch them off.</p></div>`}
     ${state.trial ? '<button class="btn block" data-go="welcome">Exit trial</button>' : '<button class="btn block" data-auth="signout">Sign out</button>'}
   </div>`;
@@ -868,6 +1059,23 @@ const FORMS = {
     await enterNest(svc);
   },
 };
+// Family tools' forms (see above).
+FORMS.fGrocery = async f => {
+  const v = f.item.value; if (!v.trim()) throw new Error('Type what you\'re out of first.');
+  const added = await tools.addItems(store.service, v);
+  f.item.value = ''; await reloadTools(); toast(added.length ? `Added to the list 🛒` : 'That\'s on the list already');
+};
+FORMS.fChore = async f => {
+  const v = Object.fromEntries(new FormData(f));
+  await tools.addChore(store.service, v); await reloadTools(); toast('Chore added ⭐');
+};
+FORMS.fMeals = async f => {
+  const v = Object.fromEntries(new FormData(f));
+  const parents = FAMILY.filter(m => m.role === 'parent').length, kidAges = kidsInNest().map(k => k.age).filter(Boolean);
+  await tools.planMeals(store.service, { adults: parents, kidAges, busyDays: v.busy ? v.busy.split(',') : [], wishes: v.wishes });
+  await reloadTools(); toast('Your week\'s dinners are planned 🍽️');
+};
+
 
 async function beginSetup(password) {
   try {
@@ -1189,13 +1397,20 @@ document.addEventListener('click', e => {
   if (d.col && t.closest('.colors')) { saveProfile({ c: d.col }); return; }
   if (d.prof === 'nophoto') { saveProfile({ photo: null }); return; }
   if (d.season) { state.season = d.season; try { localStorage.setItem('nest-season', d.season); } catch {} const keep = !$('#menu')?.classList.contains('hidden'); render(); if (keep) $('#menu').classList.remove('hidden'); toast(d.season === 'auto' ? `Auto: it's ${season()} now` : `${SEASONS.find(x => x[0] === d.season)[1]} ${SEASONS.find(x => x[0] === d.season)[2]} look on`); return; }
-  if (d.me) { doodle.reset(); state.extrasAt = 0; store.use(d.me).then(() => { state.me = d.me; state.chat = 'family'; state.jfilter = 'all'; render(); toast(`Now viewing as ${who(d.me).name} (${who(d.me).role === 'kid' ? 'Kid' : 'Parent'})`); }); return; }
+  if (d.me) { doodle.reset(); state.extrasAt = 0; state.toolsAt = 0; state.recapAt = 0; store.use(d.me).then(() => { state.me = d.me; state.chat = 'family'; state.jfilter = 'all'; render(); toast(`Now viewing as ${who(d.me).name} (${who(d.me).role === 'kid' ? 'Kid' : 'Parent'})`); }); return; }
   if (d.tab != null && d.tab !== '') { doodle.reset(); if (d.tab === 'nest') state.extrasAt = 0; state.tab = d.tab; if (d.tab !== 'play') state.game = null; render(); scrollTo(0, 0); return; }
   if (d.chat) { state.chat = d.chat; render(); return; }
   if (d.jf) { state.jfilter = d.jf; render(); return; }
   if (d.sum) { state.jsum = d.sum; render(); return; }
   if (d.bk) { onBackup(d.bk, t); return; }
   if (d.recap) { onRecap(d.recap, t); return; }
+  if (d.board) { state.boardTab = d.board; render(); scrollTo(0, 0); return; }
+  if (d.g) { onTool('g', d.g, d.id, t); return; }
+  if (d.c) { onTool('c', d.c, d.id, t); return; }
+  if (d.checkin) { onTool('checkin', d.checkin, null, t); return; }
+  if (d.loc) { onTool('loc', d.loc, d.id, t); return; }
+  if (d.cap === 'write') { openWriteCapsule(); return; }
+  if (d.cap === 'open') { openCapsuleLetter(d.id, t); return; }
   if (d.calnav !== undefined) {
     const n = new Date(), c = state.cal ?? { y: n.getFullYear(), m: n.getMonth() };
     state.cal = +d.calnav === 0 ? { y: n.getFullYear(), m: n.getMonth() } : (({ y, m }) => ({ y: y + Math.floor((m + +d.calnav) / 12), m: ((m + +d.calnav) % 12 + 12) % 12 }))(c);

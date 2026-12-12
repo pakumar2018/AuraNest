@@ -230,3 +230,22 @@ test('the server makes a family recap only for its parent, once everyone said ye
     assert.equal((await ask('token-mom')).result, 'Hello!');
   } finally { w.close(); }
 });
+
+test('the server keeps a time capsule key until its day, and plans meals only for parents', async () => {
+  const w = await world();
+  try {
+    const C = '22222222-3333-4444-5555-666666666666', later = '2099-01-01';
+    w.db.rows('nests')[0].readers = ['mom', 'kid1'];
+    w.db.rows('records').push({ id: C, seq: 40, model: 'Capsule', nest_id: 'n1', owner_id: 'mom', readers: ['mom', 'kid1'], vis: 'family', fields: { openOn: later, forId: 'kid1' } });
+    const key = 'k'.repeat(43);
+    assert.match((await w.call('/api/openCapsule', { capsuleId: C }, 'token-kid1')).error, /isn’t sealed yet/);
+    assert.match((await w.call('/api/sealCapsule', { capsuleId: C, key }, 'token-kid1')).error, /Only the parent who wrote/);
+    assert.equal((await w.call('/api/sealCapsule', { capsuleId: C, key }, 'token-mom')).result.sealed, true);
+    assert.match((await w.call('/api/sealCapsule', { capsuleId: C, key }, 'token-mom')).error, /already sealed/);
+    assert.match((await w.call('/api/openCapsule', { capsuleId: C }, 'token-kid1')).error, /Sealed until 2099-01-01/);
+    assert.match((await w.call('/api/openCapsule', { capsuleId: C }, 'token-dad')).error, /Capsule not found/);
+    w.db.rows('capsule_keys')[0].open_on = '2020-01-01';
+    assert.equal((await w.call('/api/openCapsule', { capsuleId: C }, 'token-kid1')).result.key, key);
+    assert.match((await w.call('/api/askAi', { mode: 'meals', text: 'x', nestId: 'n1' }, 'token-kid1')).error, /Open your Nest first|Only parents/);
+  } finally { w.close(); }
+});

@@ -8,7 +8,8 @@
 // (a DeviceGrant). Until then the new device can sign in but can't open anything.
 import * as C from '../crypto/nest-crypto.js';
 
-const FAMILY_MODELS = ['Message', 'Entry', 'Event', 'Announcement', 'Reaction', 'GameMove', 'Signal', 'Recap', 'RecapConsent'];
+const FAMILY_MODELS = ['Message', 'Entry', 'Event', 'Announcement', 'Reaction', 'GameMove', 'Signal', 'Recap', 'RecapConsent',
+  'ListItem', 'ListDone', 'MealPlan', 'CheckIn', 'Capsule', 'Chore', 'ChoreDone', 'KidRule', 'Location'];
 const uuid = () => globalThis.crypto.randomUUID();
 const WORDS = 'maple otter cocoa snowy pine robin acorn cozy berry fawn lantern meadow pebble willow sparrow cinnamon'.split(' ');
 
@@ -264,6 +265,8 @@ export function createNestService({ transport, keystore, deviceLabel = 'This dev
       await transport.update(model, { id: item.id, payload });
     },
     async remove(model, id) { ready(); return transport.remove(model, id); },
+    // Time capsules (server/capsules.mjs).
+    async call(name, args) { if (!['sealCapsule', 'openCapsule'].includes(name)) throw new Error('Unknown action'); return transport.call(name, args); },
     async askAi(mode, text, age, extra = {}) { return transport.call('askAi', { mode, text, age, ...extra }); },
     safetyCodeWith: memberId => C.safetyCode(S.me.publicJwk, S.nest.members.find(m => m.id === memberId).publicJwk),
   };

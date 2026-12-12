@@ -4,6 +4,7 @@
 import { createNestService } from '../services/nest-service.js';
 import { createMemoryCloud, memoryKeystore } from '../services/memory-transport.js';
 import * as recaps from '../services/recap.js';
+import * as tools from '../services/family-tools.js';
 
 export const FAMILY = [], MESSAGES = [], ENTRIES = [], EVENTS = [], ANNOUNCE = { by: null, text: '', id: null, reacts: {} };
 // The family recap being worked on (src/services/recap.js), and my Family entries I can pick for it.
@@ -104,6 +105,26 @@ export const store = {
     const asked = (await recaps.current(dad)).recap;
     await recaps.answer(dad, asked, true, [dadPark.id]);
     await recaps.answer(anya, asked, true, [anyaCat.id]);
+    // Family tools: a grocery list, a meal plan, check-ins, chores, two time capsules, Leo's location for parents.
+    await tools.addItems(anya, 'Milk 🥛, strawberries'); await tools.addItems(dad, 'eggs, pancake mix, maple syrup');
+    const eggs = (await tools.groceries(mom)).find(i => i.data.text === 'eggs'); await tools.tickItem(mom, eggs);
+    await mom.send('MealPlan', { vis: 'family', data: { sample: true, made: new Date().toISOString(), shopping: [], days: [
+      ['Mon', 'Veggie pasta bake'], ['Tue', 'Taco night 🌮'], ['Wed', 'Sheet-pan chicken (20 min)'], ['Thu', 'Tomato soup & grilled cheese'],
+      ['Fri', 'Homemade pizza 🍕'], ['Sat', 'Pancake brunch, then stir-fry'], ['Sun', 'Roast chicken & veggies']].map(([day, meal]) => ({ day, meal })) } });
+    await tools.checkIn(dad, 'Work'); await tools.checkIn(anya, 'School'); await tools.checkIn(anya, 'Home');
+    await tools.addChore(mom, { title: 'Feed the cat 🐱', stars: 2, forId: anya.me.id, repeat: 'daily' });
+    await tools.addChore(mom, { title: 'Tidy your room', stars: 3, repeat: 'weekly' });
+    await tools.addChore(dad, { title: 'Water the plants 🪴', stars: 1, forId: leo.me.id, repeat: 'daily' });
+    const [cat] = await tools.chores(anya); await tools.tickChore(anya, cat);
+    const inDays = n => tools.localDay(new Date(Date.now() + n * 864e5));
+    await tools.writeCapsule(mom, { forId: anya.me.id, openOn: inDays(200), title: 'For your 10th birthday 🎂',
+      letter: 'Dear Anya, this is a letter from your 9-year-old summer.' });
+    cloud.moveClock(-1); // so the tour can show a capsule that opens today
+    await tools.writeCapsule(dad, { forId: leo.me.id, openOn: inDays(0), title: 'For Leo, open today 🦖',
+      letter: 'Hi Leo! Today you learned to ride your bike all by yourself. I was SO proud. Love, Dad 🚲' }, { today: inDays(-1) });
+    cloud.moveClock(0);
+    await tools.setLocation(mom, leo.me.id, true);
+    await tools.shareLocation(leo, { latitude: 43.6465, longitude: -79.4637, accuracy: 15 });
     services = { [mom.me.id]: mom, [dad.me.id]: dad, [anya.me.id]: anya, [leo.me.id]: leo };
     return this.use(mom.me.id);
   },

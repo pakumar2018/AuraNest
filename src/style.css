@@ -450,3 +450,40 @@ body[data-season="spring"] .chip.par, body[data-season="summer"] .chip.par, body
 .recap-ask { margin-top: 8px; padding: 12px; border-radius: 14px; background: var(--card); border: 2px dashed var(--line); }
 .recap-ask p { margin: 4px 0 6px; }
 .recap .btnrow .btn { flex: 1; }
+
+/* ---------- family tools ---------- */
+.av.xs { width: 22px; height: 22px; font-size: 12px; border-width: 2px; display: inline-grid; vertical-align: -5px; }
+.fld select, .fld textarea { width: 100%; padding: 10px 12px; border-radius: 14px; border: 2px solid var(--line); background: white; font: 600 15px var(--body); outline: none; }
+.fld textarea { resize: vertical; line-height: 1.5; }
+.fld select:focus, .fld textarea:focus { border-color: var(--coral); }
+.segs button { padding: 8px 4px; font-size: 13px; }
+.homesafe { font-size: 18px; padding: 14px; }
+.pills { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 6px; }
+.pill { padding: 6px 12px; border-radius: 999px; border: 2px solid var(--line); background: var(--card); font: 600 13px var(--head); }
+.locbadge { margin: 0; padding: 10px 14px; border-radius: 16px; background: #E8F2FF; color: #2763A8; font: 600 14px var(--body); }
+.addrow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 10px; }
+.addrow input { flex: 1; min-width: 0; padding: 11px 13px; border-radius: 14px; border: 2px solid var(--line); background: white; font: 600 16px var(--body); outline: none; }
+.addrow input:focus { border-color: var(--coral); }
+.addrow .err { flex-basis: 100%; margin: 0; }
+.gitem { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 2px dashed var(--line); }
+.gitem:last-child { border-bottom: 0; }
+.gitem .tick { font-size: 22px; width: 34px; text-align: center; flex: none; }
+.gitem .nm { flex: 1; font: 600 16px var(--body); min-width: 0; }
+.gitem .nm small { display: block; font-size: 12px; color: var(--ink-2); font-weight: 500; }
+.gitem.done .nm > :first-child, .gitem.done .nm { text-decoration-color: var(--ink-2); }
+.gitem.done .nm { color: var(--ink-2); }
+.gitem .x { color: var(--ink-2); font-size: 16px; padding: 4px 8px; }
+.gitem .stars { font-size: 12px; }
+.chip.star { background: #FFF0C7; color: #8A5A00; }
+.meals { display: grid; gap: 6px; }
+.meals div { display: flex; gap: 10px; font: 500 15px var(--body); }
+.meals b { width: 38px; flex: none; font-family: var(--head); }
+.row3 { display: grid; grid-template-columns: 1fr 1.2fr 1.3fr; gap: 8px; }
+.capsule { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 2px dashed var(--line); }
+.capsule:last-of-type { border-bottom: 0; }
+.capsule .env { font-size: 28px; }
+.capsule .nm { flex: 1; min-width: 0; }
+.capsule .nm small { display: block; font-size: 12px; color: var(--ink-2); }
+.capsule.ready .env { animation: wiggle 1.6s ease-in-out infinite; }
+@keyframes wiggle { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-8deg); } 75% { transform: rotate(8deg); } }
+.letter { margin: 12px 0 16px; padding: 18px; border-radius: 18px; background: #FFFBEF; border: 2px solid #F3E3B5; font: 500 17px/1.6 var(--body); }

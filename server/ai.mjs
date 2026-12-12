@@ -15,22 +15,34 @@ If the child seems upset, unsafe, or mentions someone hurting them, tell them to
   summary: () => `Summarise these family journal entries into a warm, short weekly recap for the whole family, kids included
 (4 sentences max) with a few fitting emoji. Mention each person who wrote something by name. Only use what is written.
 Do not guess at feelings or facts that aren't there, and leave out anything that sounds private or worrying.`,
+  meals: () => `You plan simple, family-friendly dinners for one week (Monday to Sunday) for a busy family.
+Use what you're told about the family, their busy evenings (make those quick, 20 minutes or less) and their wishes.
+Prefer everyday ingredients and reuse leftovers. Answer in exactly this format and nothing else:
+Mon: <dinner>
+Tue: <dinner>
+Wed: <dinner>
+Thu: <dinner>
+Fri: <dinner>
+Sat: <dinner>
+Sun: <dinner>
+Shopping: <item>, <item>, <item>, ... (at most 20 items, short names)`,
   doodleWord: age => `Pick ONE simple, drawable, family-friendly word or two-word phrase for a ${age ?? 30}-year-old to draw in a guessing game.
 ${(age ?? 30) <= 7 ? 'Very easy: a common object or animal.' : (age ?? 30) <= 12 ? 'Medium difficulty.' : 'A bit tricky but still drawable.'}
 Answer with the word only, lowercase, no punctuation.`,
 };
 
 // generate({ instructions, prompt, maxOutputTokens, temperature }) -> text. Injected so tests need no AWS.
-export async function askAi(db, generate, caller, { mode, text, age, recapId }) {
+export async function askAi(db, generate, caller, { mode, text, age, recapId, nestId }) {
   const prompt = PROMPTS[mode];
   if (!prompt) throw new UserError('Unknown AI mode');
   if (mode === 'summary') await checkEveryoneSaidYes(db, caller, recapId);
+  if (mode === 'meals') await checkParent(db, caller, nestId);
   const years = Number.isInteger(age) && age > 0 && age < 120 ? age : undefined;
   await spendOne(db, caller, 'ai', 'AI Friend is resting for today. Try again tomorrow 🌙');
   const answer = await generate({
     instructions: prompt(years),
     prompt: String(text || 'Pick a word.').slice(0, mode === 'summary' ? MAX_RECAP_INPUT : MAX_INPUT),
-    maxOutputTokens: mode === 'doodleWord' ? 10 : mode === 'summary' ? 200 : 250,
+    maxOutputTokens: mode === 'doodleWord' ? 10 : mode === 'summary' ? 200 : mode === 'meals' ? 400 : 250,
     temperature: mode === 'doodleWord' ? 1 : 0.6,
   });
   return answer.trim();
@@ -48,4 +60,11 @@ export async function checkEveryoneSaidYes(db, caller, recapId) {
   const answers = ok(await db.from('records').select('owner_id, fields').eq('model', 'RecapConsent').eq('nest_id', recap.nest_id).eq('fields->>recapId', recapId));
   const yes = new Set(answers.filter(a => a.fields?.answer === 'yes').map(a => a.owner_id));
   if (!nest || !nest.readers.every(id => yes.has(id))) throw new UserError('Everyone in the Nest has to say yes first');
+}
+
+// Meal plans are a parents' tool (it's their AI budget too).
+export async function checkParent(db, caller, nestId) {
+  if (typeof nestId !== 'string' || !/^[0-9a-f-]{36}$/i.test(nestId)) throw new UserError('Open your Nest first');
+  const nest = ok(await db.from('nests').select('parents').eq('id', nestId).maybeSingle());
+  if (!nest?.parents.includes(caller)) throw new UserError('Only parents can plan meals with AI');
 }

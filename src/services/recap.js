@@ -6,6 +6,8 @@
 // 3. Once every member has said yes, the parent's device sends the AI only those chosen entries. The server checks
 //    the answers again before it calls the AI (server/ai.mjs), and the AI keeps nothing.
 // 4. The recap is saved end-to-end encrypted, for the family only.
+import { starsThisWeek } from './family-tools.js';
+
 const DAYS = 7;
 const recent = (x, from) => new Date(x.createdAt) >= new Date(from);
 
@@ -63,6 +65,12 @@ export async function chosenText(svc, recap, answers) {
       if (!ids.has(e.id) || e.author !== a.author || e.vis !== 'family' || !recent(e, recap.rec.from)) continue;
       lines.push(`${names[a.author]}: ${[e.data.title, e.data.note].filter(Boolean).join(' — ')}${e.data.mood ? ' ' + e.data.mood : ''}`);
     }
+  }
+  // Chores and stars count too, for the members who said yes (they're on the family's chore board already).
+  const stars = await starsThisWeek(svc);
+  for (const a of answers) {
+    const s = a.rec.answer === 'yes' && stars[a.author];
+    if (s?.stars) lines.push(`${names[a.author]} earned ${s.stars} star${s.stars === 1 ? '' : 's'} for chores (${s.chores.join(', ')})`);
   }
   return lines;
 }
