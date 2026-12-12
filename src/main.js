@@ -5,7 +5,7 @@
 import { FACES, animal, animalName } from './avatars.js';
 import QRCode from 'qrcode';
 import { createDoodle } from './doodle.js';
-import { store, FAMILY, MESSAGES, ENTRIES, EVENTS, ANNOUNCE } from './data/store.js';
+import { store, FAMILY, MESSAGES, ENTRIES, EVENTS, ANNOUNCE, RECAP } from './data/store.js';
 import * as auth from './services/auth.js';
 import { backend } from './services/backend.js';
 import * as backup from './services/backup.js';
@@ -168,10 +168,7 @@ function home() {
       <div class="sec-title" style="margin-top:0"><h2>Coming up</h2><button class="link" data-tab="board">See all</button></div>
       ${today.length ? today.map(e => `<div class="today-item"><span class="when">${e.mon} ${e.d}</span><span class="what">${esc(e.title)}<br><span class="muted small">${esc(e.sub)}</span></span></div>`).join('') : noEvents}
     </div>
-    ${isKid() ? '' : !isTour() ? `<div class="card recap"><span class="chip ai">✨ AI recap · this week</span>
-      <p class="muted">Your weekly recap will appear here once AI is switched on. It only ever uses <b>your</b> entries, and it's opt-in.</p></div>` : `<div class="card recap"><span class="chip ai">✨ AI recap · this week</span>
-      <p>A busy, happy week: Anya's rainbow cat was the star 🎨, the first snowman (Kevin ⛄) on Sunday, and Leo learned a dino dance. Work felt heavy on Tuesday, so take Saturday slow 🥞</p>
-      <p class="muted small" style="margin-top:8px">Made on request from <b>your</b> entries only. Opt-in.</p></div>`}
+    ${homeRecap()}
   </div>`;
 }
 
@@ -226,18 +223,80 @@ function calls() {
   </div>`;
 }
 
+// ---------- family recap: AI writes it only when everyone says yes (src/services/recap.js) ----------
+function recapTick() { // re-read now and then, so answers from other phones show up
+  if (Date.now() - (state.recapAt || 0) < 8000) return;
+  state.recapAt = Date.now();
+  store.refreshRecap().then(refreshView);
+}
+const nameOf = id => esc(who(id)?.name || "Someone");
+function homeRecap() {
+  recapTick();
+  const R = RECAP.info;
+  if (!R) return '';
+  if (R.done) return `<div class="card recap"><span class="chip ai">✨ Family recap</span><p>${esc(R.recap.data.summary)}</p>
+    <p class="muted small" style="margin-top:8px">Made with everyone's yes, from the entries each of you chose.</p></div>`;
+  if (!R.mine) return `<div class="card recap"><span class="chip ai">✨ Family recap</span>
+    <p>${R.isMine ? 'You asked' : `${nameOf(R.recap.author)} asked`} for a family recap of this week. It only happens if everyone says yes.</p>
+    <button class="btn block" data-tab="journal">Answer in Journal</button></div>`;
+  return '';
+}
+function recapCard() {
+  recapTick();
+  const R = RECAP.info, kid = isKid();
+  const chip = '<span class="chip ai">✨ Family recap</span>';
+  if (!R) {
+    if (kid) return '';
+    return `<div class="card recap">${chip}
+      <p>Once a week, AI can write a short, warm recap of your family's week. It only happens if <b>everyone</b> says yes, and each person picks which of their own Family entries it may read.</p>
+      <button class="btn primary block" data-recap="start">Ask the family for this week's recap</button></div>`;
+  }
+  if (R.done) return `<div class="card recap">${chip}<p>${esc(R.recap.data.summary)}</p>
+    <p class="muted small" style="margin-top:8px">🔐 Made with everyone's yes, from ${R.recap.data.entries || 0} entr${R.recap.data.entries === 1 ? 'y' : 'ies'} you chose. Saved encrypted for your family. The AI kept nothing.</p>
+    ${kid ? '' : '<button class="btn block" data-recap="start" style="margin-top:8px">Ask for a new recap</button>'}</div>`;
+  const people = R.people.map(p => {
+    const c = p.answer === 'yes' ? `<span class="chip fam">✅ Yes${p.count ? ` · ${p.count} entr${p.count === 1 ? 'y' : 'ies'}` : ''}</span>` : p.answer === 'no' ? '<span class="chip me">❌ No</span>' : '<span class="chip">⏳ Waiting</span>';
+    return `<div class="mem">${av(who(p.id), 'sm')}<span class="nm" style="font-size:15px">${p.id === state.me ? 'You' : nameOf(p.id)}</span>${c}</div>`;
+  }).join('');
+  let mine;
+  if (!R.mine) {
+    const picks = RECAP.choices.length
+      ? RECAP.choices.map(e => `<label class="pickrow"><input type="checkbox" name="rc" value="${esc(e.id)}" checked> ${esc(e.data.title || e.data.note || 'Entry')} ${e.data.mood || ''}</label>`).join('')
+      : '<p class="muted small">You have no Family entries from this week. You can still say yes.</p>';
+    mine = `<div class="recap-ask"><b>${kid ? 'Can the AI read these to make the family recap?' : 'Which of your Family entries may the AI read?'}</b>
+      <p class="muted small">${kid ? 'Untick anything you want to keep out. Saying no is okay too!' : 'Only what you tick. Your Parents-only and private entries are never included.'}</p>
+      ${picks}<div class="btnrow"><button class="btn primary" data-recap="yes">${RECAP.choices.length ? 'Yes, use these ✨' : 'Yes ✨'}</button><button class="btn" data-recap="no">No thanks</button></div></div>`;
+  } else mine = `<p class="muted small" style="margin:8px 0 0">You said ${R.mine.rec.answer === 'yes' ? 'yes' : 'no'}. <button class="link" data-recap="takeback">Change my answer</button></p>`;
+  let next = '';
+  if (R.someoneNo) next = `<p style="margin:10px 0 0">Someone said no, so there's no recap this time. That's okay 💛</p>`;
+  else if (R.everyoneYes) next = R.isMine
+    ? (isTour() ? `<p style="margin:10px 0 6px"><b>Everyone said yes!</b> Create an account and sign in to make real recaps.</p><button class="btn primary block" data-go="tryAi" data-to="register">Create an account</button>`
+      : '<button class="btn primary block" data-recap="make" style="margin-top:10px">Everyone said yes: make the recap ✨</button>')
+    : `<p style="margin:10px 0 0"><b>Everyone said yes!</b> Waiting for ${nameOf(R.recap.author)} to make it.</p>`;
+  return `<div class="card recap">${chip}
+    <p>${R.isMine ? 'You asked' : `${nameOf(R.recap.author)} asked`} for a recap of this week. The AI writes it only if everyone says yes.</p>
+    <div class="recap-people">${people}</div>${mine}${next}
+    ${R.isMine ? '<p class="small" style="margin:8px 0 0"><button class="link" data-recap="cancel">Cancel this recap</button></p>' : ''}</div>`;
+}
+async function onRecap(action, el) {
+  const ids = [...document.querySelectorAll('input[name=rc]:checked')].map(x => x.value);
+  const label = el.innerHTML; el.disabled = true; el.innerHTML = 'One moment…';
+  try {
+    await store.recap(action, ids);
+    state.recapAt = Date.now(); refreshView();
+    toast({ start: 'Asked the family ✨ Everyone answers in Journal.', yes: 'Thanks! You said yes 💛', no: 'Okay, you said no.', takeback: 'Answer taken back. You can answer again.', cancel: 'Recap cancelled.', make: 'Your family recap is ready ✨' }[action]);
+  } catch (e) { toast(e.message); if (el.isConnected) { el.disabled = false; el.innerHTML = label; } }
+}
+
 function journal() {
   const filters = [['all', 'Everyone'], ['mine', 'Mine'], ...FAMILY.filter(m => m.id !== state.me && !(isKid() && m.role === 'parent' && false)).map(m => [m.id, m.name])];
   const list = ENTRIES.filter(canSee).filter(e => state.jfilter === 'all' || (state.jfilter === 'mine' ? e.by === state.me : e.by === state.jfilter));
-  const sums = { day: 'Today was gentle: Anya\'s painting made everyone smile, and you found 10 quiet minutes in the evening. 🌙', week: 'A busy, happy week 🎨⛄🦖. Highlights: the rainbow cat, the first snowman, and Leo\'s dino dance. Tuesday felt heavy at work.', month: 'December so far: 14 entries, mostly 😊 and 🤩. Big themes: snow days, school art, and holiday plans.', year: '2026 in your Nest: 212 moments, 38 calls with Grandma, 3 trips, 1 snowman named Kevin. Make it a keepsake book?' };
   return `<div class="pad stack" style="padding-top:8px">
     <div class="make">
       <button data-new="text"><span class="ic">✏️</span>Write</button><button data-new="photo"><span class="ic">📷</span>Photo</button>
       <button data-new="voice"><span class="ic">🎙️</span>Voice</button><button data-new="video"><span class="ic">🎬</span>Video</button>
     </div>
-    ${isKid() ? '' : `<div class="card recap"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span class="chip ai">✨ Summary</span>
-      <div class="seg" style="flex:1;max-width:260px">${['day', 'week', 'month', 'year'].map(k => `<button data-sum="${k}" class="${state.jsum === k ? 'on' : ''}" style="padding:5px 6px;font-size:13px">${k[0].toUpperCase() + k.slice(1)}</button>`).join('')}</div></div>
-      <p${isTour() ? '' : ' class="muted"'}>${isTour() ? sums[state.jsum] : 'Summaries by day, week, month or year will appear here once AI is switched on. Opt-in, and only from entries you choose.'}</p></div>`}
+    ${recapCard()}
     <div class="seg" style="overflow-x:auto">${filters.map(([k, l]) => `<button data-jf="${k}" class="${state.jfilter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     ${list.length ? list.map(entryCard).join('') : '<p class="muted" style="text-align:center;margin-top:30px">Nothing here yet 🌱</p>'}
   </div>`;
@@ -1136,6 +1195,7 @@ document.addEventListener('click', e => {
   if (d.jf) { state.jfilter = d.jf; render(); return; }
   if (d.sum) { state.jsum = d.sum; render(); return; }
   if (d.bk) { onBackup(d.bk, t); return; }
+  if (d.recap) { onRecap(d.recap, t); return; }
   if (d.calnav !== undefined) {
     const n = new Date(), c = state.cal ?? { y: n.getFullYear(), m: n.getMonth() };
     state.cal = +d.calnav === 0 ? { y: n.getFullYear(), m: n.getMonth() } : (({ y, m }) => ({ y: y + Math.floor((m + +d.calnav) / 12), m: ((m + +d.calnav) % 12 + 12) % 12 }))(c);

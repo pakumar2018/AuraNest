@@ -211,3 +211,22 @@ test('AI answers, refuses unknown modes, and rests after the daily limit', async
     assert.equal((await w.call('/api/askAi', { mode: 'friend', text: 'hi' }, 'token-dad')).result, 'Hello!', 'the limit is per person');
   } finally { w.close(); }
 });
+
+test('the server makes a family recap only for its parent, once everyone said yes', async () => {
+  const w = await world();
+  try {
+    const R = '11111111-2222-3333-4444-555555555555';
+    w.db.rows('nests')[0].readers = ['mom', 'dad', 'kid1'];
+    w.db.rows('records').push({ id: R, seq: 30, model: 'Recap', nest_id: 'n1', owner_id: 'mom', readers: ['mom', 'dad', 'kid1'], vis: 'family', fields: {} });
+    const yes = (who, answer = 'yes') => w.db.rows('records').push({ id: 'c-' + who, seq: 31, model: 'RecapConsent', nest_id: 'n1', owner_id: who, readers: ['mom', 'dad', 'kid1'], vis: 'family', fields: { recapId: R, answer, entryIds: [] } });
+    const ask = (token, recapId = R) => w.call('/api/askAi', { mode: 'summary', text: 'Anya: rainbow cat', recapId }, token);
+    assert.match((await ask('token-mom', null)).error, /Start a family recap/);
+    yes('mom'); yes('dad');
+    assert.match((await ask('token-mom')).error, /Everyone in the Nest has to say yes/);
+    yes('kid1', 'no');
+    assert.match((await ask('token-mom')).error, /Everyone in the Nest has to say yes/);
+    w.db.rows('records').find(r => r.id === 'c-kid1').fields.answer = 'yes';
+    assert.match((await ask('token-dad')).error, /Only the parent who asked/);
+    assert.equal((await ask('token-mom')).result, 'Hello!');
+  } finally { w.close(); }
+});

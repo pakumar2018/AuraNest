@@ -3,8 +3,11 @@
 // "server" and decrypted on the device, just like the real app. Switching person switches device.
 import { createNestService } from '../services/nest-service.js';
 import { createMemoryCloud, memoryKeystore } from '../services/memory-transport.js';
+import * as recaps from '../services/recap.js';
 
 export const FAMILY = [], MESSAGES = [], ENTRIES = [], EVENTS = [], ANNOUNCE = { by: null, text: '', id: null, reacts: {} };
+// The family recap being worked on (src/services/recap.js), and my Family entries I can pick for it.
+export const RECAP = { info: null, choices: [] };
 const PALETTE = ['#D94F5C', '#6FA8DC', '#8C6BB1', '#E0A03A'];
 const REACTS = ['👍', '❤️', '😂'];
 let services = {}, svc = null, unsubs = [], onChange = () => {};
@@ -20,6 +23,12 @@ function toEvent(x) {
   return { id: x.id, vis: x.vis, d: d.getDate(), mon: d.toLocaleString('en', { month: 'short' }).toUpperCase(), title: x.data.title, sub: x.data.sub || '', dot: x.data.dot || '#2F8F7A', count: x.data.count, at: d };
 }
 
+async function loadRecap() {
+  try {
+    RECAP.info = await recaps.current(svc);
+    RECAP.choices = RECAP.info && !RECAP.info.mine && !RECAP.info.done ? await recaps.myChoices(svc, RECAP.info.recap) : [];
+  } catch { RECAP.info = null; RECAP.choices = []; }
+}
 async function reload() {
   const n = svc.nest;
   clear(FAMILY).push(...n.members.map((m, i) => ({ id: m.id, role: m.role, name: m.profile?.name || 'New member', face: m.profile?.face || '🐣', c: m.profile?.c || PALETTE[i % 4], age: m.profile?.age, on: !!m.profile?.on, photo: m.profile?.photo || null })));
@@ -29,6 +38,7 @@ async function reload() {
   const ann = (await svc.list('Announcement')).pop();
   Object.assign(ANNOUNCE, { id: ann?.id || null, by: ann?.author || null, text: ann?.data.text || '', reacts: Object.fromEntries(REACTS.map(e => [e, []])) });
   if (ann) for (const r of await svc.list('Reaction')) if (r.rec.targetId === ann.id) applyReaction(r);
+  await loadRecap();
 }
 function applyReaction(r) {
   const list = ANNOUNCE.reacts[r.data.emoji]; if (!list) return;
@@ -41,6 +51,7 @@ function live() {
   unsubs.push(svc.subscribe('Entry', x => { if (!ENTRIES.some(e => e.id === x.id)) { ENTRIES.unshift(toEntry(x)); onChange('journal'); } }));
   unsubs.push(svc.subscribe('Event', x => { if (!EVENTS.some(e => e.id === x.id)) { EVENTS.push(toEvent(x)); EVENTS.sort((a, b) => a.at - b.at); onChange('board'); } }));
   unsubs.push(svc.subscribe('Announcement', x => { Object.assign(ANNOUNCE, { id: x.id, by: x.author, text: x.data.text, reacts: Object.fromEntries(REACTS.map(e => [e, []])) }); onChange('home'); }));
+  for (const m of ['Recap', 'RecapConsent']) unsubs.push(svc.subscribe(m, () => loadRecap().then(() => onChange('recap'))));
   unsubs.push(svc.subscribe('Reaction', x => { if (x.rec.targetId === ANNOUNCE.id) { applyReaction(x); onChange('home'); } }));
 }
 
@@ -72,11 +83,11 @@ export const store = {
     await say(dad, 'parents', 'Anya\'s birthday gift arrived. Hiding it in the garage 🎁🤫', '1:15 PM');
     await say(mom, 'parents', 'Perfect. Party planning tonight after bedtime?', '1:16 PM');
     const entry = (d, vis, kind, data) => d.send('Entry', { vis, kind, data: { kind, ...data } });
-    await entry(dad, 'family', 'photo', { when: 'Sun', title: 'Sunday park day', note: 'First snow of the season! Snowman named Kevin.', thumb: '⛄', bg: 'linear-gradient(135deg,#DDEBFF,#F2E9FF)', mood: '😊' });
+    const dadPark = await entry(dad, 'family', 'photo', { when: 'Sun', title: 'Sunday park day', note: 'First snow of the season! Snowman named Kevin.', thumb: '⛄', bg: 'linear-gradient(135deg,#DDEBFF,#F2E9FF)', mood: '😊' });
     await entry(dad, 'parents', 'text', { when: 'Yesterday', title: 'Planning the summer trip', note: 'Banff or Halifax? Need to book by February.', mood: '🤔' });
     await entry(leo, 'parents', 'video', { when: 'Yesterday', title: 'Dino dance', note: 'Leo\'s new dinosaur dance (for Mom & Dad only).', thumb: '🦖', bg: 'linear-gradient(135deg,#C9F2D0,#9BE3F2)', mood: '😂', len: '0:18' });
     await entry(mom, 'me', 'voice', { when: 'Today', title: 'Evening thoughts', note: 'Long day at work. The kids made me laugh at dinner.', len: '1:24', mood: '😌' });
-    await entry(anya, 'family', 'photo', { when: 'Today', title: 'My rainbow cat', note: 'I used 7 colours. Ms. Patel said it was the best one!', thumb: '🐱', bg: 'linear-gradient(135deg,#FFD9A8,#FFB8C6)', mood: '🤩' });
+    const anyaCat = await entry(anya, 'family', 'photo', { when: 'Today', title: 'My rainbow cat', note: 'I used 7 colours. Ms. Patel said it was the best one!', thumb: '🐱', bg: 'linear-gradient(135deg,#FFD9A8,#FFB8C6)', mood: '🤩' });
     const ev = (d, vis, at, title, sub, dot, count) => d.send('Event', { vis, data: { at, title, sub, dot, count } });
     // Dated from today, so the tour always has something coming up.
     const day = (n, h) => { const d = new Date(); d.setDate(d.getDate() + n); d.setHours(h, 0, 0, 0); return d.toISOString(); };
@@ -88,6 +99,11 @@ export const store = {
     await ev(mom, 'family', day(13, 19), '🎉 Family movie night', 'Everyone · 7:00 PM', '#2F8F7A', 'in 13 days');
     const ann = await dad.send('Announcement', { vis: 'family', data: { text: 'Grandparents are visiting this weekend! Rooms tidy by Friday please 🧹😄' } });
     for (const [d, emoji] of [[mom, '👍'], [anya, '👍'], [leo, '❤️']]) await d.send('Reaction', { vis: 'family', targetId: ann.id, data: { emoji, on: true } });
+    // Mom asked for this week's family recap: Dad and Anya said yes, Mom and Leo haven't answered yet.
+    await recaps.start(mom);
+    const asked = (await recaps.current(dad)).recap;
+    await recaps.answer(dad, asked, true, [dadPark.id]);
+    await recaps.answer(anya, asked, true, [anyaCat.id]);
     services = { [mom.me.id]: mom, [dad.me.id]: dad, [anya.me.id]: anya, [leo.me.id]: leo };
     return this.use(mom.me.id);
   },
@@ -109,5 +125,16 @@ export const store = {
   saveEntry: (vis, kind, data) => svc.send('Entry', { vis, kind, data: { kind, ...data } }),
   saveEvent: (vis, data) => svc.send('Event', { vis, data }),
   announce: text => svc.send('Announcement', { vis: 'family', data: { text } }),
+  // Family recaps (src/services/recap.js); each one re-reads the recap afterwards.
+  refreshRecap: loadRecap,
+  async recap(action, entryIds = []) {
+    const c = RECAP.info;
+    if (action === 'start') await recaps.start(svc);
+    else if (action === 'yes' || action === 'no') await recaps.answer(svc, c.recap, action === 'yes', entryIds);
+    else if (action === 'takeback') await recaps.takeBack(svc, c.mine);
+    else if (action === 'cancel') await recaps.cancel(svc, c.recap);
+    else if (action === 'make') await recaps.make(svc, c.recap, c.answers);
+    await loadRecap();
+  },
   react: (emoji, on) => ANNOUNCE.id && svc.send('Reaction', { vis: 'family', targetId: ANNOUNCE.id, data: { emoji, on } }),
 };

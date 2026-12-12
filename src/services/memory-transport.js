@@ -5,7 +5,7 @@
 import { hashInviteCode } from './nest-service.js';
 import { KID_USERNAME } from './rules.js';
 
-const SHARED_MODELS = ['Message', 'Entry', 'Event', 'Announcement', 'Reaction', 'GameMove', 'Member'];
+const SHARED_MODELS = ['Message', 'Entry', 'Event', 'Announcement', 'Reaction', 'GameMove', 'Member', 'Recap', 'RecapConsent'];
 
 export function createMemoryCloud() {
   const tables = {}, subs = [], kids = new Map(); // kids: username -> { kidId, parentId, nestId }
@@ -33,6 +33,11 @@ export function createMemoryCloud() {
         const r = { ...clone(rec), id: rec.id || `${model}-${++seq}`, owner: who, createdAt: new Date(Date.now() + seq).toISOString() };
         if (t(model).has(r.id)) throw new Error('Already exists');
         if (model === 'Member' && [...t('Member').values()].some(m => m.nestId === r.nestId && m.owner === who)) throw new Error('Already a member key for this Nest');
+        if (model === 'Recap') { const n = getNest(r.nestId); if (!n.parents.includes(who) || r.vis !== 'family' || !n.readers.every(x => r.readers.includes(x))) throw new Error('Only a parent can start a family recap'); }
+        if (model === 'RecapConsent') {
+          if (r.vis !== 'family' || !r.recapId) throw new Error('Not allowed');
+          if ([...t('RecapConsent').values()].some(c => c.nestId === r.nestId && c.owner === who && c.recapId === r.recapId)) throw new Error('Already answered');
+        }
         t(model).set(r.id, r); seq++;
         for (const s of subs) if (s.model === model && s.nestId === r.nestId && canRead(r, s.who)) setTimeout(() => s.cb(clone(r)));
         return clone(r);
@@ -86,6 +91,13 @@ export function createMemoryCloud() {
           for (const m of ['Member', 'Device', 'DeviceGrant']) for (const [id, r] of t(m)) if (r.nestId === n.id && r.owner === args.kidId) t(m).delete(id);
           for (const [id, r] of t('KeyEnvelope')) if (r.nestId === n.id && r.recipientId === args.kidId) t('KeyEnvelope').delete(id);
           return { nestId: n.id, kidId: args.kidId, username: entry[0], login: { email: `${args.kidId}@kids.aura-nest.invalid`, password: `local-only-reset-${++users}` } };
+        }
+        if (name === 'askAi' && args.mode === 'summary') {
+          const recap = t('Recap').get(args.recapId);
+          if (!recap || recap.owner !== who) throw new Error('Only the parent who asked for this recap can make it');
+          const yes = new Set([...t('RecapConsent').values()].filter(c => c.recapId === recap.id && c.answer === 'yes').map(c => c.owner));
+          if (!getNest(recap.nestId).readers.every(id => yes.has(id))) throw new Error('Everyone in the Nest has to say yes first');
+          return 'A lovely week together 💛 ' + String(args.text).split('\n').length + ' moments shared.';
         }
         if (name === 'askAi') return args.mode === 'kidFriend' ? 'That sounds fun! 🌟 Want to draw it or tell Mom and Dad about it?' : 'I hear you 💛 Want me to turn that into a journal entry? Tap 📒 and it stays private to you.';
         throw new Error('Unknown action ' + name);

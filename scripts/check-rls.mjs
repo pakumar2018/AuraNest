@@ -88,6 +88,21 @@ await ok('parents see the kid\'s link, and so does the kid', async () => { eq((a
 await ok('an outsider sees no kids', async () => eq((await as('eve', 'select username from public.dependents')).rowCount, 0));
 await refused('members cannot add kids themselves', () => as('mom', `insert into public.dependents (kid_id, username, parent_id, nest_id) values ('eve', 'eve.kid', 'mom', $1)`, [nest]));
 
+// ---------- family recaps: a parent asks, each member answers for themselves ----------
+let recap;
+await refused('a kid cannot start a recap', () => as('kid', `insert into public.records (model, nest_id, readers, vis, payload, fields) values ('Recap', $1, '{mom,dad,kid}', 'family', '{}', '{}')`, [nest]));
+await refused('a recap must go to the whole Nest', () => as('mom', `insert into public.records (model, nest_id, readers, vis, payload, fields) values ('Recap', $1, '{mom,dad}', 'family', '{}', '{}')`, [nest]));
+await ok('mom starts a recap for everyone', async () => {
+  recap = (await as('mom', `insert into public.records (model, nest_id, readers, vis, payload, fields) values ('Recap', $1, '{mom,dad,kid}', 'family', '{}', '{}') returning id`, [nest])).rows[0].id;
+});
+await ok('the kid answers yes', () => as('kid', `insert into public.records (model, nest_id, readers, vis, payload, fields) values ('RecapConsent', $1, '{mom,dad,kid}', 'family', '{}', $2)`, [nest, JSON.stringify({ recapId: recap, answer: 'yes', entryIds: [] })]));
+await refused('one answer per member per recap', () => as('kid', `insert into public.records (model, nest_id, readers, vis, payload, fields) values ('RecapConsent', $1, '{mom,dad,kid}', 'family', '{}', $2)`, [nest, JSON.stringify({ recapId: recap, answer: 'no' })]));
+await refused('an answer has to name its recap', () => as('dad', `insert into public.records (model, nest_id, readers, vis, payload, fields) values ('RecapConsent', $1, '{mom,dad,kid}', 'family', '{}', '{"answer":"yes"}')`, [nest]));
+await refused('an answer is a Family record', () => as('dad', `insert into public.records (model, nest_id, readers, vis, payload, fields) values ('RecapConsent', $1, '{mom,dad}', 'parents', '{}', $2)`, [nest, JSON.stringify({ recapId: recap, answer: 'yes' })]));
+await refused('nobody answers for someone else', () => as('dad', `insert into public.records (model, nest_id, owner_id, readers, vis, payload, fields) values ('RecapConsent', $1, 'mom', '{mom,dad,kid}', 'family', '{}', $2)`, [nest, JSON.stringify({ recapId: recap, answer: 'yes' })]));
+await refused('nobody can change an answer\'s fields (no column grant)', () => as('kid', `update public.records set fields = '{"answer":"no"}' where model = 'RecapConsent'`));
+await ok('the kid changes their mind: removes the answer', async () => eq((await as('kid', `delete from public.records where model = 'RecapConsent' returning id`)).rowCount, 1));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 await db.end(); await server.stop();
 process.exit(fail ? 1 : 0);

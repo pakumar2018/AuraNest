@@ -8,7 +8,7 @@
 // (a DeviceGrant). Until then the new device can sign in but can't open anything.
 import * as C from '../crypto/nest-crypto.js';
 
-const FAMILY_MODELS = ['Message', 'Entry', 'Event', 'Announcement', 'Reaction', 'GameMove', 'Signal'];
+const FAMILY_MODELS = ['Message', 'Entry', 'Event', 'Announcement', 'Reaction', 'GameMove', 'Signal', 'Recap', 'RecapConsent'];
 const uuid = () => globalThis.crypto.randomUUID();
 const WORDS = 'maple otter cocoa snowy pine robin acorn cozy berry fawn lantern meadow pebble willow sparrow cinnamon'.split(' ');
 
@@ -257,7 +257,14 @@ export function createNestService({ transport, keystore, deviceLabel = 'This dev
         try { cb({ id: r.id, author: r.owner, vis: r.vis, createdAt: r.createdAt, data: await open(r.payload), rec: r }); } catch { /* not for me */ }
       });
     },
-    async askAi(mode, text, age) { return transport.call('askAi', { mode, text, age }); },
+    // Re-encrypt one of my own records with new content (same id, same audience).
+    async edit(model, item, data) {
+      ready();
+      const payload = await C.encryptItem({ id: item.id, nest: S.nest, me: S.me, vis: item.vis, data });
+      await transport.update(model, { id: item.id, payload });
+    },
+    async remove(model, id) { ready(); return transport.remove(model, id); },
+    async askAi(mode, text, age, extra = {}) { return transport.call('askAi', { mode, text, age, ...extra }); },
     safetyCodeWith: memberId => C.safetyCode(S.me.publicJwk, S.nest.members.find(m => m.id === memberId).publicJwk),
   };
 }
