@@ -9,7 +9,7 @@
 import * as C from '../crypto/nest-crypto.js';
 
 const FAMILY_MODELS = ['Message', 'Entry', 'Event', 'Announcement', 'Reaction', 'GameMove', 'Signal', 'Recap', 'RecapConsent',
-  'ListItem', 'ListDone', 'MealPlan', 'CheckIn', 'Capsule', 'Chore', 'ChoreDone', 'KidRule', 'Location'];
+  'ListItem', 'ListDone', 'MealPlan', 'CheckIn', 'Capsule', 'Chore', 'ChoreDone', 'KidRule', 'Location', 'LocationAsk'];
 const uuid = () => globalThis.crypto.randomUUID();
 const WORDS = 'maple otter cocoa snowy pine robin acorn cozy berry fawn lantern meadow pebble willow sparrow cinnamon'.split(' ');
 
@@ -94,7 +94,10 @@ export function createNestService({ transport, keystore, deviceLabel = 'This dev
     }
     // Profiles (name, avatar, colour, age) are encrypted with the Family key.
     for (const m of members) m.profile = await open(m.rec.payload).catch(() => null);
-    S.nest.name = (await open(rec.payload).catch(() => null))?.name ?? 'Our Nest';
+    const info = await open(rec.payload).catch(() => null);
+    S.nest.name = info?.name ?? 'Our Nest';
+    // "couple": just two grown-ups, no kids. "family": parents and kids (the default, also for older Nests).
+    S.nest.kind = info?.kind === 'couple' ? 'couple' : 'family';
     return S.nest;
   }
   const open = payload => C.decryptItem(typeof payload === 'string' ? JSON.parse(payload) : payload, { nest: S.nest, me: S.me });
@@ -149,7 +152,7 @@ export function createNestService({ transport, keystore, deviceLabel = 'This dev
 
     async myNests() { return (await transport.listMine('Nest')).map(n => n.id); },
 
-    async createNest({ name, profile }) {
+    async createNest({ name, profile, kind = 'family' }) {
       const id = transport.me();
       const rec = await transport.create('Nest', { payload: { pending: true }, readers: [id], parents: [id] });
       await load(rec.id);
@@ -159,7 +162,7 @@ export function createNestService({ transport, keystore, deviceLabel = 'This dev
         await transport.create('KeyEnvelope', { ...env, readers: [id] });
       }
       S.nest.keys = keys;
-      await transport.update('Nest', { id: rec.id, payload: await C.encryptItem({ id: rec.id, nest: S.nest, me: S.me, vis: 'family', data: { name } }) });
+      await transport.update('Nest', { id: rec.id, payload: await C.encryptItem({ id: rec.id, nest: S.nest, me: S.me, vis: 'family', data: { name, kind: kind === 'couple' ? 'couple' : 'family' } }) });
       await addMember(profile);
       return load(rec.id);
     },
@@ -204,10 +207,23 @@ export function createNestService({ transport, keystore, deviceLabel = 'This dev
     },
 
     // ---------- invites and kids ----------
+    // Just us two, or Family with kids. A Nest with kids (or more than two people) can't become "Just us two".
+    async setNestKind(kind) {
+      ready();
+      if (S.me.role !== 'parent') throw new Error('Only parents can change this');
+      if (!['couple', 'family'].includes(kind)) throw new Error('Unknown Nest type');
+      if (S.nest.rec.owner !== S.me.id) throw new Error('Only the parent who made the Nest can change this');
+      if (kind === 'couple' && (S.nest.readers.length > 2 || S.nest.readers.some(id => !S.nest.parents.includes(id))))
+        throw new Error('"Just us two" is for two grown-ups. Your Nest has kids or more people in it.');
+      await transport.update('Nest', { id: S.nest.id, payload: await C.encryptItem({ id: S.nest.id, nest: S.nest, me: S.me, vis: 'family', data: { name: S.nest.name, kind } }) });
+      S.nest.kind = kind;
+    },
+
     async createInvite(role = 'parent') {
       ready();
       if (S.me.role !== 'parent') throw new Error('Only parents can invite');
       if (S.nest.readers.length >= 4) throw new Error('This Nest is full (4 members)');
+      if (S.nest.kind === 'couple' && S.nest.readers.length >= 2) throw new Error('A "Just us two" Nest has room for two. Switch it to "Family with kids" to add more.');
       const r = globalThis.crypto.getRandomValues(new Uint8Array(6)); // 6 words: about 16.7 million codes
       const code = [...r].map(b => WORDS[b % WORDS.length]).join(' ');
       await transport.create('Invite', { nestId: S.nest.id, codeHash: await hashInviteCode(code), role,
@@ -217,7 +233,10 @@ export function createNestService({ transport, keystore, deviceLabel = 'This dev
     async acceptInvite(code) { const r = await transport.call('acceptInvite', { code }); return this.openNest(r.nestId); },
     // Add a kid with a username of the parent's choosing. Returns the sign-in to pair onto the kid's device
     // once (src/services/kid-login.js); Aura Nest never stores it.
-    async createKidLogin(username) { ready(); return transport.call('createKidLogin', { nestId: S.nest.id, username }); },
+    async createKidLogin(username) {
+      ready();
+      if (S.nest.kind === 'couple') throw new Error('Switch your Nest to "Family with kids" first');
+      return transport.call('createKidLogin', { nestId: S.nest.id, username }); },
     // A kid's device was lost or replaced: a fresh sign-in to pair onto the new device. The old one stops working.
     async resetKidDevice(kidId) { ready(); return transport.call('resetKidDevice', { nestId: S.nest.id, kidId }); },
     // Parents: the Nest's kids by username, and whether each has a device set up (a member key) right now.
@@ -266,7 +285,7 @@ export function createNestService({ transport, keystore, deviceLabel = 'This dev
     },
     async remove(model, id) { ready(); return transport.remove(model, id); },
     // Time capsules (server/capsules.mjs).
-    async call(name, args) { if (!['sealCapsule', 'openCapsule'].includes(name)) throw new Error('Unknown action'); return transport.call(name, args); },
+    async call(name, args) { if (!['sealCapsule', 'openCapsule', 'savePush', 'removePush', 'notify'].includes(name)) throw new Error('Unknown action'); return transport.call(name, args); },
     async askAi(mode, text, age, extra = {}) { return transport.call('askAi', { mode, text, age, ...extra }); },
     safetyCodeWith: memberId => C.safetyCode(S.me.publicJwk, S.nest.members.find(m => m.id === memberId).publicJwk),
   };

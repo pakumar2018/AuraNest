@@ -1,0 +1,105 @@
+/* ✨ Anime look (the default): a cozy pastel anime sky. Soft dawn gradients, sparkles and drifting sakura,
+   glassy cards with a gentle glow, candy buttons. "Classic" (the scrapbook look) is one tap away in the menu.
+   Everything here only applies with body.anime, and honours "reduce motion". */
+body.anime {
+  --paper: #F1ECFF; --card: rgba(255, 255, 255, .86); --ink: #3A2D5C; --ink-2: #7B6F9E; --line: #E7DDF8;
+  --coral: #F2709C; --sun: #FFC46B; --leaf: #2FA88F; --sky: #6FB6F2; --berry: #A182F0; --peach: #FFE4EE;
+  --night: #6E7FD8; --night-2: #A58BEA;
+  --shadow: 0 6px 18px rgba(128, 98, 205, .16); --radius: 24px;
+  --glow: 0 0 0 1px rgba(255, 255, 255, .9) inset, 0 8px 24px rgba(160, 120, 230, .18);
+  background: linear-gradient(180deg, #CFE5FF 0%, #E6DEFF 42%, #FFE3EF 100%) fixed;
+  background-color: #EEE8FF;
+}
+body.anime::before { /* twinkling sparkles across the sky */
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+  background-image:
+    radial-gradient(2px 2px at 12% 18%, #fff 60%, transparent 62%), radial-gradient(1.5px 1.5px at 78% 12%, #fff 60%, transparent 62%),
+    radial-gradient(2px 2px at 44% 36%, #fff 60%, transparent 62%), radial-gradient(1.5px 1.5px at 90% 48%, #fff 60%, transparent 62%),
+    radial-gradient(2px 2px at 22% 66%, #fff 60%, transparent 62%), radial-gradient(1.5px 1.5px at 64% 78%, #fff 60%, transparent 62%),
+    radial-gradient(2.5px 2.5px at 8% 88%, #fff 60%, transparent 62%), radial-gradient(1.5px 1.5px at 52% 6%, #fff 60%, transparent 62%);
+  animation: twinkle 4s ease-in-out infinite alternate;
+}
+@keyframes twinkle { from { opacity: .55; } to { opacity: 1; } }
+body.anime .shell, body.anime .welcome { position: relative; z-index: 1; }
+
+/* drifting sakura petals (added once by main.js) */
+.sakura { display: none; }
+body.anime .sakura { display: block; position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
+.sakura i { position: absolute; top: -24px; width: 12px; height: 10px; border-radius: 12px 2px 12px 2px; opacity: .75;
+  background: linear-gradient(135deg, #FFD3E2, #F7A8C4); animation: petal linear infinite; }
+.sakura i:nth-child(odd) { width: 9px; height: 8px; background: linear-gradient(135deg, #FFE6EF, #F9BFD3); }
+@keyframes petal {
+  0% { transform: translate(0, 0) rotate(0); }
+  50% { transform: translate(-40px, 50vh) rotate(200deg); }
+  100% { transform: translate(30px, 105vh) rotate(400deg); }
+}
+@media (prefers-reduced-motion: reduce) { body.anime .sakura { display: none; } body.anime::before { animation: none; } }
+
+/* type: rounded, a soft white halo on headings like anime title cards */
+body.anime h1, body.anime h2 { text-shadow: 0 2px 0 rgba(255, 255, 255, .9); }
+body.anime .brand h1 { background: linear-gradient(90deg, #7A5AE0, #F2709C); -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: none; }
+
+/* glassy cards */
+body.anime .card, body.anime .bub, body.anime .tile, body.anime .me-btn, body.anime .trialbar, body.anime .menu, body.anime .seg {
+  border-color: rgba(255, 255, 255, .95); box-shadow: var(--glow); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+}
+body.anime .top { background: rgba(244, 238, 255, .72); }
+body.anime .seg { background: rgba(255, 255, 255, .55); }
+body.anime .seg button.on { background: linear-gradient(135deg, #FFFFFF, #F6EFFF); color: #6A4BD6; box-shadow: 0 3px 10px rgba(140, 100, 220, .22); }
+body.anime .tile .ic { box-shadow: 0 4px 12px rgba(140, 100, 220, .15); }
+
+/* candy buttons */
+body.anime .btn { border-color: rgba(255, 255, 255, .95); background: rgba(255, 255, 255, .9); box-shadow: 0 4px 14px rgba(140, 100, 220, .16); }
+body.anime .btn.primary { background: linear-gradient(135deg, #FF8DB4 0%, #C38BFF 100%); border-color: transparent; color: white;
+  box-shadow: 0 6px 18px rgba(214, 110, 190, .38), 0 0 0 1px rgba(255, 255, 255, .5) inset; text-shadow: 0 1px 0 rgba(120, 40, 120, .25); }
+body.anime .btn.primary:active { transform: translateY(1px) scale(.99); }
+body.anime .circle.go { background: linear-gradient(135deg, #FF8DB4, #C38BFF); }
+
+/* chips: pastel candy */
+body.anime .chip { background: #FFE4EE; color: #C2407A; }
+body.anime .chip.fam { background: #DDF7EF; color: #11806C; }
+body.anime .chip.par { background: #FFF1CF; color: #8A5B00; }
+body.anime .chip.me, body.anime .chip.ai { background: #EEE6FF; color: #6A4BD6; }
+
+/* avatars: a white ring and a soft halo */
+body.anime .av { box-shadow: 0 0 0 3px #fff, 0 6px 16px rgba(140, 100, 220, .28); }
+
+/* chat: speech bubbles with little tails */
+body.anime .bub { position: relative; }
+body.anime .msg:not(.mine) .bub::after { content: ""; position: absolute; left: -7px; bottom: 6px; width: 12px; height: 12px; background: inherit;
+  border-left: 2px solid rgba(255, 255, 255, .95); border-bottom: 2px solid rgba(255, 255, 255, .95); transform: rotate(45deg); border-radius: 0 0 0 4px; }
+body.anime .msg.mine .bub { background: linear-gradient(135deg, #FFE1EC, #F1E3FF); border-color: #fff; box-shadow: var(--glow); }
+
+/* bottom bar: a floating glass dock */
+body.anime .nav { background: rgba(255, 255, 255, .78); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  border-top: 2px solid rgba(255, 255, 255, .95); box-shadow: 0 -6px 24px rgba(140, 100, 220, .14); }
+body.anime .nav button.on { color: #6A4BD6; background: linear-gradient(135deg, #FFE4EE, #ECE3FF); }
+
+/* home scene: an anime sky glow over the seasonal picture */
+body.anime .scene { box-shadow: 0 10px 28px rgba(110, 90, 200, .28); border: 3px solid rgba(255, 255, 255, .95); }
+body.anime .scene::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(180deg, rgba(255, 170, 210, .18), rgba(170, 150, 255, .12) 60%, transparent),
+    radial-gradient(3px 3px at 70% 22%, #fff 60%, transparent 62%), radial-gradient(2px 2px at 86% 40%, #fff 60%, transparent 62%),
+    radial-gradient(2px 2px at 58% 12%, #fff 60%, transparent 62%); }
+body.anime .kidbanner { background: linear-gradient(135deg, #FFC46B, #FF8DB4 55%, #C38BFF); box-shadow: 0 8px 22px rgba(214, 110, 190, .32); }
+body.anime .locbadge { background: rgba(225, 240, 255, .9); border: 2px solid #fff; }
+
+/* sheets and toasts */
+body.anime .sheet { background: linear-gradient(180deg, #FBF8FF, #FFF3F8); }
+body.anime .sheet-wrap { background: rgba(70, 50, 120, .35); }
+body.anime .toast { background: linear-gradient(135deg, #6A4BD6, #C2407A); box-shadow: 0 8px 24px rgba(106, 75, 214, .4); }
+body.anime .letter { background: #FFF9FC; border-color: #F7D6E5; }
+body.anime .fld input, body.anime .fld select, body.anime .fld textarea, body.anime .addrow input { border-color: #E9DFFB; }
+body.anime .fld input:focus, body.anime .fld select:focus, body.anime .fld textarea:focus, body.anime .addrow input:focus { border-color: #C38BFF; box-shadow: 0 0 0 3px rgba(195, 139, 255, .2); }
+
+/* welcome and sign-in: a dawn sky instead of the winter night */
+body.anime .welcome { background: linear-gradient(180deg, #BFDCFF 0%, #DDD3FF 48%, #FFD9E8 100%); color: var(--ink); }
+body.anime .welcome h1 { color: transparent; background: linear-gradient(90deg, #6A4BD6, #F2709C); -webkit-background-clip: text; background-clip: text; text-shadow: none; }
+body.anime .welcome .tag { color: #5C4F86; }
+body.anime .welcome .muted { color: #6E6294; }
+body.anime .welcome .promise div { background: rgba(255, 255, 255, .7); border-color: #fff; color: var(--ink); }
+body.anime .welcome .btn:not(.primary) { background: rgba(255, 255, 255, .92); color: var(--ink); border-color: #fff; box-shadow: 0 4px 14px rgba(140, 100, 220, .18); }
+body.anime .welcome .btn.trial-btn { background: rgba(255, 255, 255, .45); color: #5A3FC0; border: 2px dashed #B9A2F5; box-shadow: none; }
+body.anime .welcome .link.back, body.anime .welcome .link.kidlink { color: #C2407A; }
+body.anime .welcome .or span { color: #6E6294; }
+body.anime .welcome .snow i { background: #fff; box-shadow: 0 0 6px #fff; }

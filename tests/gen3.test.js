@@ -249,3 +249,34 @@ test('the server keeps a time capsule key until its day, and plans meals only fo
     assert.match((await w.call('/api/askAi', { mode: 'meals', text: 'x', nestId: 'n1' }, 'token-kid1')).error, /Open your Nest first|Only parents/);
   } finally { w.close(); }
 });
+
+test('notifications: only real push services, short general messages, and only to the right people', async () => {
+  const { pushHostOk, savePush, notify, MESSAGES } = await import('../server/notify.mjs');
+  assert.ok(pushHostOk('https://fcm.googleapis.com/fcm/send/abc'));
+  assert.ok(pushHostOk('https://web.push.apple.com/QK1'));
+  assert.ok(!pushHostOk('https://evil.example/fcm.googleapis.com'));
+  assert.ok(!pushHostOk('http://fcm.googleapis.com/x'));
+  assert.ok(!pushHostOk('https://fcm.googleapis.com:8443/x'));
+  for (const m of Object.values(MESSAGES)) assert.ok(m.body.length < 80 && !/\$\{/.test(m.body));
+  const w = await world();
+  try {
+    w.db.rows('nests')[0].readers = ['mom', 'dad', 'kid1']; w.db.rows('nests')[0].parents = ['mom', 'dad'];
+    const keys = { p256dh: 'B'.repeat(87), auth: 'a'.repeat(22) };
+    await assert.rejects(savePush(w.db, 'kid1', { endpoint: 'https://evil.example/x', keys }), /aren’t supported/);
+    await savePush(w.db, 'kid1', { endpoint: 'https://fcm.googleapis.com/fcm/send/kid', keys });
+    await savePush(w.db, 'dad', { endpoint: 'https://web.push.apple.com/dad', keys });
+    const sent = [], push = { send: async (sub, body) => { sent.push([sub.endpoint, JSON.parse(body).tag]); } };
+    await assert.rejects(notify(w.db, push, 'mom', { nestId: 'n1', kind: 'askLocation', kidId: 'kid1' }), /Kid rules first/);
+    w.db.rows('records').push({ id: 'rule1', seq: 50, model: 'KidRule', nest_id: 'n1', owner_id: 'mom', readers: ['mom', 'dad', 'kid1'], vis: 'family', fields: { kidId: 'kid1', rule: 'location' } });
+    await assert.rejects(notify(w.db, push, 'kid1', { nestId: 'n1', kind: 'askLocation', kidId: 'kid1' }), /Only parents/);
+    await assert.rejects(notify(w.db, push, 'mom', { nestId: 'n1', kind: 'askLocation', kidId: 'dad' }), /Pick one of your kids/);
+    await assert.rejects(notify(w.db, push, 'stranger', { nestId: 'n1', kind: 'checkin' }), /Nest not found/);
+    assert.deepEqual(await notify(w.db, push, 'mom', { nestId: 'n1', kind: 'askLocation', kidId: 'kid1' }), { sent: 1 });
+    assert.deepEqual(sent, [['https://fcm.googleapis.com/fcm/send/kid', 'ask-location']]);
+    await notify(w.db, push, 'kid1', { nestId: 'n1', kind: 'checkin' });
+    assert.deepEqual(sent.at(-1), ['https://web.push.apple.com/dad', 'checkin'], 'everyone else, not the sender');
+    const gone = { send: async () => { const e = new Error('gone'); e.statusCode = 410; throw e; } };
+    await notify(w.db, gone, 'mom', { nestId: 'n1', kind: 'askLocation', kidId: 'kid1' });
+    assert.ok(!w.db.rows('push_subscriptions').some(s => s.endpoint.endsWith('/kid')), 'a dead subscription is cleaned up');
+  } finally { w.close(); }
+});

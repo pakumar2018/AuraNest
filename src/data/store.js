@@ -48,6 +48,8 @@ function applyReaction(r) {
 }
 function live() {
   unsubs.forEach(u => u()); unsubs = [];
+  // Family tools that change from other phones: re-read them (main.js), and answer a location request at once.
+  for (const m of ['LocationAsk', 'CheckIn', 'ListItem', 'ListDone', 'ChoreDone', 'Location']) unsubs.push(svc.subscribe(m, () => onChange('tools')));
   unsubs.push(svc.subscribe('Message', x => { if (!MESSAGES.some(m => m.id === x.id)) { MESSAGES.push(toMessage(x)); onChange('chat'); } }));
   unsubs.push(svc.subscribe('Entry', x => { if (!ENTRIES.some(e => e.id === x.id)) { ENTRIES.unshift(toEntry(x)); onChange('journal'); } }));
   unsubs.push(svc.subscribe('Event', x => { if (!EVENTS.some(e => e.id === x.id)) { EVENTS.push(toEvent(x)); EVENTS.sort((a, b) => a.at - b.at); onChange('board'); } }));
@@ -64,8 +66,9 @@ export const store = {
   personas: () => Object.keys(services),
 
   // ---------- demo family ----------
-  async startDemo() {
+  async startDemo({ couple = false } = {}) {
     const cloud = createMemoryCloud(), dev = who => createNestService({ transport: cloud.server(who), keystore: memoryKeystore() });
+    if (couple) return this.startCoupleDemo(cloud, dev);
     const mom = dev('mom::mom'), dad = dev('dad::dad');
     await mom.createNest({ name: 'The Sunny Nest', profile: { name: 'Mom', face: '🦊', c: '#D94F5C', on: true } });
     await dad.acceptInvite(await mom.createInvite('parent'));
@@ -127,6 +130,41 @@ export const store = {
     await tools.shareLocation(leo, { latitude: 43.6465, longitude: -79.4637, accuracy: 15 });
     services = { [mom.me.id]: mom, [dad.me.id]: dad, [anya.me.id]: anya, [leo.me.id]: leo };
     return this.use(mom.me.id);
+  },
+
+  // The couple tour: Sam and Alex, a "Just us two" Nest with no kid features.
+  async startCoupleDemo(cloud, dev) {
+    const sam = dev('sam::sam'), alex = dev('alex::alex');
+    await sam.createNest({ name: 'Sam & Alex', kind: 'couple', profile: { name: 'Sam', face: '🐼', c: '#8C6BB1', on: true } });
+    await alex.acceptInvite(await sam.createInvite('parent'));
+    await sam.openNest(sam.nest.id); await alex.openNest(sam.nest.id);
+    await alex.setProfile({ name: 'Alex', face: '🦉', c: '#2F8F7A' });
+    const say = (d, text, t) => d.send('Message', { vis: 'family', channel: 'family', data: { text, t } });
+    await say(alex, 'Landed! ✈️ Coffee at the usual place tomorrow?', '7:42 AM');
+    await say(sam, 'Yes please ☕ I missed you', '7:44 AM');
+    await say(alex, 'Also: we\'re out of oat milk again 😅', '7:45 AM');
+    const entry = (d, vis, kind, data) => d.send('Entry', { vis, kind, data: { kind, ...data } });
+    const walk = await entry(sam, 'family', 'photo', { when: 'Sun', title: 'First snow walk', note: 'Hot chocolate by the lake. Best Sunday in ages.', thumb: '❄️', bg: 'linear-gradient(135deg,#DDEBFF,#F3E8FF)', mood: '🤩' });
+    await entry(alex, 'family', 'text', { when: 'Yesterday', title: 'Big presentation done', note: 'It went well! Celebrating with dumplings 🥟', mood: '😌' });
+    await entry(sam, 'me', 'text', { when: 'Today', title: 'Anniversary idea', note: 'Book the cabin for March. Keep it secret!', mood: '😊' });
+    const day = (n, h) => { const d = new Date(); d.setDate(d.getDate() + n); d.setHours(h, 0, 0, 0); return d.toISOString(); };
+    const ev = (d, at, title, sub, dot, count) => d.send('Event', { vis: 'family', data: { at, title, sub, dot, count } });
+    await ev(sam, day(1, 19), 'Date night 🍝', 'Both of us · 7:00 PM', '#D94F5C');
+    await ev(alex, day(3, 9), 'Dentist', 'Alex · 9:00 AM', '#6FA8DC');
+    await ev(sam, day(20, 18), 'Our anniversary 💞', 'Every year', '#8C6BB1', 'in 20 days');
+    await tools.addItems(alex, 'oat milk, coffee beans, dumplings'); await tools.addItems(sam, 'flowers 💐');
+    await sam.send('MealPlan', { vis: 'family', data: { sample: true, made: new Date().toISOString(), shopping: [], days: [
+      ['Mon', 'Miso salmon & rice'], ['Tue', 'Leftover salmon bowls'], ['Wed', 'Veggie curry (20 min)'], ['Thu', 'Dumpling soup 🥟'],
+      ['Fri', 'Date night out 🍝'], ['Sat', 'Homemade ramen'], ['Sun', 'Roast veggies & halloumi']].map(([d, meal]) => ({ day: d, meal })) } });
+    await tools.checkIn(alex, 'Work'); await tools.checkIn(sam, 'Home');
+    const inDays = n => tools.localDay(new Date(Date.now() + n * 864e5));
+    await tools.writeCapsule(sam, { forId: alex.me.id, openOn: inDays(20), title: 'For our anniversary 💞', letter: 'Alex, a letter for our day.' });
+    await recaps.start(sam);
+    const asked = (await recaps.current(alex)).recap;
+    await recaps.answer(alex, asked, true, []);
+    void walk;
+    services = { [sam.me.id]: sam, [alex.me.id]: alex };
+    return this.use(sam.me.id);
   },
 
   // Switch whose device we're looking at (demo), or attach a real signed-in device (live).

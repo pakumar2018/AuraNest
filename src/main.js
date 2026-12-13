@@ -19,6 +19,78 @@ import { browserKeystore } from './services/keystore.js';
 const who = id => FAMILY.find(m => m.id === id) || { id, name: 'Someone', face: '🐣', c: '#999', role: 'kid' };
 const NEST_NAME = () => store.nestName || 'Our Nest';
 let savedSeason = 'auto'; try { savedSeason = localStorage.getItem('nest-season') || 'auto'; } catch {}
+// The look: ✨ Anime (default) or Classic, chosen per person on this device (src/anime.css).
+let look = 'anime'; try { look = localStorage.getItem('nest-look') === 'classic' ? 'classic' : 'anime'; } catch {}
+// ---------- installable app (public/manifest.webmanifest, public/sw.js) ----------
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+let installPrompt = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; });
+addEventListener('appinstalled', () => { installPrompt = null; toast('Aura Nest is on your home screen 🪺'); });
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+  navigator.serviceWorker.addEventListener('message', e => { if (e.data?.type === 'aura-open') openFromNotification(e.data.url); });
+}
+const ios = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function installCard() {
+  if (standalone()) return '<div class="card"><h3 style="font-size:17px">📲 The app</h3><p class="muted small" style="margin:4px 0 0">Aura Nest is installed on this device ✓</p></div>';
+  const how = installPrompt ? '<button class="btn primary block" data-install="1" style="margin-top:8px">📲 Install Aura Nest</button>'
+    : ios() ? '<p class="muted small" style="margin:6px 0 0">In Safari, tap <b>Share</b> <span aria-hidden="true">⬆️</span> then <b>Add to Home Screen</b>.</p>'
+    : '<p class="muted small" style="margin:6px 0 0">In Chrome or Edge, use <b>Install app</b> in the address bar or the browser menu. On Android: menu ⋮ → <b>Install app</b>.</p>';
+  return `<div class="card"><h3 style="font-size:17px">📲 Put Aura Nest on your home screen</h3>
+    <p class="muted small" style="margin:4px 0 0">It opens full screen like any other app, with its own icon.${ios() ? ' On iPhone and iPad this is also how notifications work.' : ''}</p>${how}
+    <p class="muted small" style="margin:8px 0 0">🔐 On iPhone and iPad the installed app counts as a new device, so you approve it once, like a new phone.</p></div>`;
+}
+
+// ---------- notifications (public/sw.js, server/notify.mjs) ----------
+const VAPID_KEY = import.meta.env?.AURA_VAPID_PUBLIC_KEY || '';
+const pushReady = () => !!VAPID_KEY && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const b64ToBytes = s => Uint8Array.from(atob((s + '='.repeat((4 - (s.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+async function pushSubscription() { try { return await (await navigator.serviceWorker.ready).pushManager.getSubscription(); } catch { return null; } }
+function notifyCard() {
+  const tour = isTour(), on = state.pushOn;
+  const body = tour ? '<p class="muted small" style="margin:6px 0 0">Not in the tour. In your own Nest, turn them on here.</p>'
+    : !VAPID_KEY ? '<p class="muted small" style="margin:6px 0 0"><span class="chip me">Coming soon</span></p>'
+    : ios() && !standalone() ? '<p class="muted small" style="margin:6px 0 0">On iPhone and iPad, first put Aura Nest on your home screen (above), then open it from there and turn notifications on.</p>'
+    : !pushReady() ? '<p class="muted small" style="margin:6px 0 0">This browser can\'t show notifications.</p>'
+    : Notification.permission === 'denied' ? '<p class="muted small" style="margin:6px 0 0">Notifications are blocked for Aura Nest in this browser\'s settings.</p>'
+    : on ? '<p class="muted small" style="margin:6px 0 4px">On for this device ✓</p><button class="btn block" data-push="off">Turn off on this device</button>'
+    : '<button class="btn primary block" data-push="on" style="margin-top:8px">🔔 Turn on notifications</button>';
+  return `<div class="card"><h3 style="font-size:17px">🔔 Notifications</h3>
+    <p class="muted small" style="margin:4px 0 0">"Someone got home safe ✅"${isCouple() ? '' : ' and "A parent asked where you are 📍"'}, even when Aura Nest is closed. They never show names or messages: those stay encrypted in the app.</p>${body}</div>`;
+}
+async function onPush(action, el) {
+  const svc = store.service; el.disabled = true;
+  try {
+    if (action === 'on') {
+      if (await Notification.requestPermission() !== 'granted') throw new Error('Notifications weren\'t allowed.');
+      const reg = await navigator.serviceWorker.ready;
+      const sub = (await reg.pushManager.getSubscription()) ?? await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(VAPID_KEY) });
+      await svc.call('savePush', sub.toJSON());
+      state.pushOn = true; toast('🔔 Notifications on for this device');
+    } else {
+      const sub = await pushSubscription();
+      if (sub) { await svc.call('removePush', { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); }
+      state.pushOn = false; toast('Notifications off for this device');
+    }
+    refreshView();
+  } catch (e) { toast(e.message); if (el.isConnected) el.disabled = false; }
+}
+if (pushReady()) pushSubscription().then(s => { state.pushOn = !!s; });
+// A tapped notification: "/?share=location" answers a parent's request, "/?go=home" shows Home.
+function openFromNotification(url) {
+  const q = new URL(url, location.origin).searchParams;
+  if (state.screen !== 'app') return;
+  if (q.get('go')) { state.tab = q.get('go') === 'home' ? 'home' : state.tab; render(); }
+  state.toolsAt = 0; loadTools().then(refreshView); // loadTools answers an open location request
+}
+if (new URLSearchParams(location.search).has('share') || new URLSearchParams(location.search).has('go') || new URLSearchParams(location.search).has('source'))
+  history.replaceState(null, '', location.pathname);
+
+(function addSakura() {
+  const s = document.createElement('div'); s.className = 'sakura'; s.setAttribute('aria-hidden', 'true');
+  s.innerHTML = Array.from({ length: 14 }, (_, i) => `<i style="left:${(i * 7.3 + 3) % 100}%;animation-duration:${11 + (i * 3.7) % 9}s;animation-delay:-${(i * 2.9) % 14}s"></i>`).join('');
+  document.body.prepend(s);
+})();
 // The tour ("made-up family") shows sample content; a real Nest shows only what really happened.
 const isTour = () => state.trial;
 // Events from the start of today onward (the Board and Home only list what's still coming).
@@ -35,6 +107,9 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const av = (m, cls = '', dot = false) => `<span class="av ${cls}${m.photo ? ' pic' : ''}" style="--c:${m.c}${m.photo ? `;background-image:url('${m.photo}')` : ''}">${m.photo ? '' : animal(m.face)}${dot && m.on ? '<span class="on"></span>' : ''}</span>`;
 const VIS = { family: ['fam', '👨‍👩‍👧 Family'], parents: ['par', '👪 Parents only'], me: ['me', '🔒 Just me'] };
+// "Just us two" Nests (no kids) say "Us both" where a family Nest says "Family".
+const isCouple = () => store.service?.nest?.kind === 'couple';
+function kindLabels() { VIS.family[1] = isCouple() ? '💞 Us both' : '👨‍👩‍👧 Family'; }
 const visChip = v => `<span class="chip ${VIS[v][0]}">${VIS[v][1]}</span>`;
 // What may this person see? Kids see Family items only (plus their own). "Just me" is the author's alone.
 const canSee = item => {
@@ -133,7 +208,7 @@ function welcome() {
     <p class="tag">Every family has an aura.<br>Aura Nest gives it a safe home.</p>
     <div class="promise">
       <div>🔐 <span>End-to-end encrypted. Even we can't read it.</span></div>
-      <div>🚫 <span>No ads. No tracking. Ever.</span></div>
+      <div>🚫 <span>No ads, ever. No tracking: a kid's location is shared only if a parent turns it on.</span></div>
       <div>☁️ <span>Kept in your private Aura cloud, with backups to <u>your</u> Google Drive or this device</span></div>
     </div>
     <button class="btn primary block" data-go="register">Create an account</button>
@@ -141,8 +216,8 @@ function welcome() {
     <p class="muted small">Your name, email and a password. We’ll send a link to confirm your email.</p>
     <p class="muted small">Kids sign in with a username and passphrase on a device a parent set up. No email needed. <button class="link kidlink" data-go="kid">Kid sign-in</button></p>
     <div class="or"><span>or</span></div>
-    <button class="btn block trial-btn" data-go="trial">👀 Take a tour with a made-up family</button>
-    <p class="muted small">Trial mode: meet The Sunny Nest. Nothing is saved or sent.</p>
+    <div class="row2"><button class="btn trial-btn" data-go="trial">👀 Tour: a family</button><button class="btn trial-btn" data-go="trial" data-couple="1">💞 Tour: a couple</button></div>
+    <p class="muted small">Trial mode with made-up people. Nothing is saved or sent.</p>
   </div>`;
 }
 
@@ -174,7 +249,8 @@ function home() {
 }
 
 function chat() {
-  const tabs = isKid() ? [['family', '👨‍👩‍👧 Family']] : [['family', '👨‍👩‍👧 Family'], ['parents', '👪 Parents'], ['ai', '✨ AI Friend']];
+  const tabs = isKid() ? [['family', '👨‍👩‍👧 Family']] : isCouple() ? [['family', '💞 Us'], ['ai', '✨ AI Friend']] : [['family', '👨‍👩‍👧 Family'], ['parents', '👪 Parents'], ['ai', '✨ AI Friend']];
+  if (isCouple() && state.chat === 'parents') state.chat = 'family';
   if (isKid() && state.chat !== 'family') state.chat = 'family';
   let body;
   if (state.chat === 'ai' && isTour()) {
@@ -192,7 +268,7 @@ function chat() {
         : bubble({ ...m, t: '' })).join('')}</div>`;
   } else {
     const list = MESSAGES.filter(m => m.vis === state.chat && canSee(m));
-    body = `<div class="lockbar">🔐 End-to-end encrypted. Only ${state.chat === 'parents' ? esc(parentNames()) : 'your family'} can read these.</div>
+    body = `<div class="lockbar">🔐 End-to-end encrypted. Only ${state.chat === 'parents' ? esc(parentNames()) : isCouple() ? 'the two of you' : 'your family'} can read these.</div>
       <div class="msgs">${list.map(bubble).join('')}</div>`;
   }
   return `<div class="pad" style="padding-top:6px"><div class="seg">${tabs.map(([k, l]) => `<button data-chat="${k}" class="${state.chat === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
@@ -303,8 +379,12 @@ async function loadTools() {
   try {
     const [groceries, plan, checkins, capsules, chores, stars, rules] = await Promise.all([tools.groceries(svc), tools.mealPlan(svc),
       tools.recentCheckIns(svc), tools.capsules(svc), tools.chores(svc), tools.starsThisWeek(svc), svc.list('KidRule')]);
-    const locs = svc.me.role === 'parent' ? await tools.kidLocations(svc) : {};
-    Object.assign(T, { groceries, plan, checkins, capsules, chores, stars, rules, locs });
+    const parent = svc.me.role === 'parent';
+    const locs = parent ? await tools.kidLocations(svc) : {};
+    const asks = parent ? Object.fromEntries(await Promise.all(kidsInNest().map(async k => [k.id, await tools.openAsk(svc, k.id)]))) : {};
+    const myAsk = parent ? null : await tools.openAsk(svc);
+    Object.assign(T, { groceries, plan, checkins, capsules, chores, stars, rules, locs, asks, myAsk });
+    if (myAsk && rules.some(r => r.rec.rule === 'location' && r.rec.kidId === svc.me.id)) shareLocationTick(true);
   } catch { /* shown next time */ }
 }
 const reloadTools = async () => { state.toolsAt = Date.now(); await loadTools(); refreshView(); };
@@ -315,12 +395,14 @@ const kidsInNest = () => FAMILY.filter(m => m.role !== 'parent');
 
 // Kids' location: while a parent has it on and Aura Nest is open on the kid's phone, share every 2 minutes.
 // Never in the tour, never on a parent's phone, and nothing at all while it's off.
-function shareLocationTick() {
+function shareLocationTick(asked = false) {
   const svc = store.service;
   if (state.trial || state.screen !== 'app' || !svc?.nest || !isKid() || !locationOnFor(state.me) || !navigator.geolocation) return;
+  if (asked && state.sharingAsk) return;
+  state.sharingAsk = asked;
   navigator.geolocation.getCurrentPosition(
-    p => { state.locErr = ''; tools.shareLocation(svc, p.coords).catch(() => {}); },
-    e => { state.locErr = e.code === 1 ? 'Location is blocked on this phone. Ask a parent to help turn it on.' : ''; },
+    p => { state.locErr = ''; tools.shareLocation(svc, p.coords).then(() => { if (asked) { T.myAsk = null; toast('📍 Shared where you are with your parents'); } }).catch(() => {}).finally(() => { state.sharingAsk = false; }); },
+    e => { state.sharingAsk = false; state.locErr = e.code === 1 ? 'Location is blocked on this phone. Ask a parent to help turn it on.' : ''; },
     { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 });
 }
 setInterval(shareLocationTick, 120000);
@@ -332,8 +414,10 @@ function homeTools() {
   const checkins = T.checkins.map(c => `<div class="today-item"><span class="when">${clock(c.createdAt)}</span><span class="what">${av(who(c.author), 'xs')} ${c.author === state.me ? 'You' : nameOf(c.author)} ${c.data.place === 'Home' ? 'got home safe' : `got to ${esc(c.data.place)}`} ✅</span></div>`).join('');
   const kidLocs = kid ? '' : kidsInNest().filter(k => locationOnFor(k.id)).map(k => {
     const l = T.locs[k.id];
+    const ask = T.asks?.[k.id];
     return `<div class="today-item"><span class="when">📍</span><span class="what">${esc(k.name)}${l ? ` · seen ${ago(l.data.at)}${l.data.accuracy ? ` <span class="muted small">(±${l.data.accuracy} m)</span>` : ''}<br><a class="link" href="${tools.mapLink(l.data)}" target="_blank" rel="noopener noreferrer">Open on a map ↗</a>`
-      : `<br><span class="muted small">Waiting for ${esc(k.name)}'s phone. It shares while Aura Nest is open there.</span>`}</span></div>`;
+      : `<br><span class="muted small">Not shared yet. It shares while Aura Nest is open on ${esc(k.name)}'s phone.</span>`}
+      <br>${ask ? `<span class="muted small">⏳ Asked ${ago(ask.createdAt)}. Waiting for ${esc(k.name)}'s phone.</span>` : `<button class="pill" data-askloc="${k.id}" style="margin-top:6px">📍 Where are you, ${esc(k.name)}?</button>`}</span></div>`;
   }).join('');
   return `${kid && mine?.stars ? `<div class="kidbanner"><span class="star">⭐</span><span>${mine.stars} star${mine.stars === 1 ? '' : 's'} this week! Great job, ${esc(who(state.me).name)}.</span></div>` : ''}
     ${kid && locationOnFor(state.me) ? `<div class="locbadge">📍 Your mom and dad can see where you are while Aura Nest is open.${state.locErr ? `<br><b>${esc(state.locErr)}</b>` : ''}</div>` : ''}
@@ -346,7 +430,8 @@ function homeTools() {
 }
 
 function boardTabs() {
-  const tabs = [['cal', '📅 Calendar'], ['shop', '🛒 Shopping'], ['chores', '⭐ Chores'], ['caps', '💌 Letters']];
+  const tabs = [['cal', '📅 Calendar'], ['shop', '🛒 Shopping'], ...(isCouple() ? [] : [['chores', '⭐ Chores']]), ['caps', '💌 Letters']];
+  if (isCouple() && state.boardTab === 'chores') state.boardTab = 'cal';
   return `<div class="pad" style="padding-top:6px"><div class="seg segs">${tabs.map(([k, l]) => `<button data-board="${k}" class="${state.boardTab === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>`;
 }
 
@@ -459,6 +544,11 @@ async function onTool(kind, action, id, el) {
       if (action === 'del') await tools.removeChore(svc, chore);
     }
     if (kind === 'checkin') { await tools.checkIn(svc, action); toast(action === 'Home' ? 'Your family knows you\'re home safe ✅' : `Checked in: ${action} ✅`); }
+    if (kind === 'askloc') {
+      if (isTour()) throw new Error('In the tour nobody can answer. In your own Nest, their phone answers by itself while Aura Nest is open.');
+      const r = await tools.askLocation(svc, id);
+      toast(r.notified ? `Asked ${nameOf(id)} 📍 Their phone got a notification.` : `Asked ${nameOf(id)} 📍 It updates as soon as Aura Nest is open on their phone.`);
+    }
     if (kind === 'loc') { await tools.setLocation(svc, id, action === 'on'); toast(action === 'on' ? `Location on. ${nameOf(id)} will see that it's on.` : 'Location sharing is off.'); }
     await reloadTools();
   } catch (e) { toast(e.message); }
@@ -501,6 +591,7 @@ function entryCard(e) {
 
 function board() {
   state.boardTab ??= 'cal';
+  if (isCouple() && state.boardTab === 'chores') state.boardTab = 'cal';
   if (state.boardTab !== 'cal') return boardTabs() + { shop: shopping, chores: choresView, caps: capsulesView }[state.boardTab]();
   return boardTabs() + calendarView();
 }
@@ -668,17 +759,20 @@ async function onBackup(action, el) {
 function nest() {
   return `<div class="pad stack" style="padding-top:8px">
     ${profileCard()}
-    <div class="card" style="text-align:center">${LOGO.replace('class="logo"', 'style="width:72px;height:72px"')}<h2>${NEST_NAME()}</h2><p class="muted small" style="margin:4px 0 0">${FAMILY.length} of 4 members</p></div>
+    <div class="card" style="text-align:center">${LOGO.replace('class="logo"', 'style="width:72px;height:72px"')}<h2>${NEST_NAME()}</h2><p class="muted small" style="margin:4px 0 0">${isCouple() ? '💞 Just us two' : '👨‍👩‍👧 Family'} · ${FAMILY.length} of ${maxMembers()} members</p></div>
     <div class="card"><h3 style="font-size:17px;margin-bottom:4px">Members</h3>
-      ${FAMILY.map(m => `<div class="mem">${av(m)}<span class="nm">${m.name}${m.age ? ` <span class="muted small">(${m.age})</span>` : ''}</span><span class="chip ${m.role === 'parent' ? 'par' : 'fam'}">${m.role === 'parent' ? 'Parent' : 'Kid'}</span></div>`).join('')}
+      ${FAMILY.map(m => `<div class="mem">${av(m)}<span class="nm">${m.name}${m.age ? ` <span class="muted small">(${m.age})</span>` : ''}</span><span class="chip ${m.role === 'parent' ? 'par' : 'fam'}">${m.role === 'parent' ? (isCouple() ? 'Partner' : 'Parent') : 'Kid'}</span></div>`).join('')}
       ${isKid() ? '' : familyButtons()}
     </div>
-    ${isKid() ? '' : kidsCard()}
+    ${isKid() ? '' : nestKindCard()}
+    ${isKid() || isCouple() ? '' : kidsCard()}
     ${devicesCard()}
+    ${installCard()}
+    ${notifyCard()}
     ${isKid() ? '' : storageCard()}
     <div class="card"><h3 style="font-size:17px;margin-bottom:4px">Season look</h3><p class="muted small" style="margin:0 0 10px">Auto changes with the calendar. Everyone picks their own.</p>${seasonPicker()}</div>
     ${safetyCard()}
-    ${isKid() ? '' : `<div class="card"><h3 style="font-size:17px">Kid rules</h3>
+    ${isKid() || isCouple() ? '' : `<div class="card"><h3 style="font-size:17px">Kid rules</h3>
       <div class="mem"><span class="nm" style="font-size:15px">Kids see Family posts only</span><span class="chip fam">🔒 Built in</span></div>
       <div class="mem"><span class="nm" style="font-size:15px">Kids' journals visible to parents</span><span class="chip fam">🔒 Built in</span></div>
       <div class="mem"><span class="nm" style="font-size:15px">AI Friend for kids</span><span class="chip me">Off · coming with AI</span></div>
@@ -759,8 +853,8 @@ function dragPip(pip, onTap) {
 // ---------- new entry / event sheet ----------
 function openSheet(kind) {
   const titles = { text: '✏️ Write', photo: '📷 Photo moment', voice: '🎙️ Voice note', video: '🎬 Short video', event: '📅 Event or reminder', announce: '📣 Announcement' };
-  const opts = isKid() ? ['family', 'parents'] : ['family', 'parents', 'me'];
-  const desc = { family: 'Everyone in the Nest, kids too', parents: 'Only ' + parentNames(), me: 'Only you. Not even family.' };
+  const opts = isKid() ? ['family', 'parents'] : isCouple() ? ['family', 'me'] : ['family', 'parents', 'me'];
+  const desc = { family: isCouple() ? 'Both of you' : 'Everyone in the Nest, kids too', parents: 'Only ' + parentNames(), me: 'Only you. Not even family.' };
   const wrap = document.createElement('div'); wrap.className = 'sheet-wrap';
   const media = kind === 'photo' ? '<label class="card" id="shPick" style="height:170px;display:grid;place-items:center;font-size:44px;background:linear-gradient(135deg,#FFD9A8,#FFB8C6);cursor:pointer;overflow:hidden;padding:0">📷<span class="small" style="font-weight:700">Tap to take or pick a photo</span><input id="shPhoto" type="file" accept="image/*" hidden></label>'
     : kind === 'video' ? '<div class="card" style="height:150px;display:grid;place-items:center;font-size:44px;background:linear-gradient(135deg,#C9F2D0,#9BE3F2)">🎬<span class="small" style="font-weight:700">Record up to 60 seconds</span></div>'
@@ -917,8 +1011,13 @@ const AUTH = {
       ${errLine}<button class="btn primary block" data-auth="codesDone" id="codesDone" disabled>Continue to my Nest</button>`);
   },
 
-  startNest: () => authFrame(`Hi ${esc(firstName(A.user))}!`, 'Let’s make your family’s Nest. You can invite your partner and add kids next.', `
+  startNest: () => authFrame(`Hi ${esc(firstName(A.user))}!`, 'Let’s make your Nest. Who is it for?', `
     <form id="fStartNest" class="authform" novalidate>
+      <div class="kinds">
+        <label><input type="radio" name="kind" value="couple"><span><b>💞 Just us two</b><small>For a couple. Chat, journal, plans and letters for the two of you. No kid features.</small></span></label>
+        <label><input type="radio" name="kind" value="family" checked><span><b>👨‍👩‍👧 Family with kids</b><small>Parents and up to 2 kids, with kid-safe sign-in, chores and stars, and kid rules.</small></span></label>
+      </div>
+      <p class="muted small" style="margin:0">You can change this later in My Nest.</p>
       ${field('Name your Nest', `name="name" maxlength="40" required value="${esc(lastName(A.user) ? `The ${lastName(A.user)} Nest` : 'Our Nest')}"`)}
       ${errLine}<button class="btn primary block">🔐 Create our Nest</button>
     </form>
@@ -1052,10 +1151,10 @@ const FORMS = {
     await afterSignIn();
   },
   async fStartNest(f) {
-    const name = String(new FormData(f).get('name')).trim();
+    const name = String(new FormData(f).get('name')).trim(), kind = new FormData(f).get('kind') === 'couple' ? 'couple' : 'family';
     if (!name) throw new Error('Give your Nest a name.');
     const svc = await nestService();
-    await svc.createNest({ name, profile: { name: firstName(A.user), face: '🦊', c: '#D94F5C', on: true } });
+    await svc.createNest({ name, kind, profile: { name: firstName(A.user), face: '🦊', c: '#D94F5C', on: true } });
     await enterNest(svc);
   },
 };
@@ -1174,12 +1273,23 @@ async function boot() {
 
 // ---------- family: invites, kids, devices ----------
 const MAX_MEMBERS = 4;
-const nestFull = () => (store.service?.nest?.readers?.length ?? 0) >= MAX_MEMBERS;
+const maxMembers = () => isCouple() ? 2 : MAX_MEMBERS;
+const nestFull = () => (store.service?.nest?.readers?.length ?? 0) >= maxMembers();
 const when = ms => new Date(ms).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 function familyButtons() {
-  if (nestFull()) return `<p class="muted small" style="margin:10px 0 0">Your Nest is full (${MAX_MEMBERS} members).</p>`;
+  if (nestFull()) return `<p class="muted small" style="margin:10px 0 0">Your Nest is full (${maxMembers()} members).</p>`;
+  if (isCouple()) return '<button class="btn block" data-fam="invite" style="margin-top:10px">＋ Invite your partner</button>';
   return `<div class="row2" style="margin-top:10px"><button class="btn" data-fam="invite">＋ Invite a parent</button><button class="btn" data-fam="addKid">＋ Add a kid</button></div>`;
+}
+function nestKindCard() {
+  const svc = store.service, couple = isCouple(), canSwitch = svc?.nest?.rec?.owner === state.me;
+  const hasKids = (svc?.nest?.readers ?? []).some(id => !svc.nest.parents.includes(id)) || (svc?.nest?.readers?.length ?? 0) > 2;
+  return `<div class="card"><h3 style="font-size:17px">Who this Nest is for</h3>
+    <div class="seg" style="margin-top:8px"><button data-kind="couple" class="${couple ? 'on' : ''}" ${couple || hasKids || !canSwitch ? 'disabled' : ''}>💞 Just us two</button><button data-kind="family" class="${couple ? '' : 'on'}" ${!couple || !canSwitch ? 'disabled' : ''}>👨‍👩‍👧 Family with kids</button></div>
+    <p class="muted small" style="margin:8px 0 0">${couple ? 'Kid features are hidden. Switch to "Family with kids" any time to add kids.'
+      : hasKids ? '"Just us two" is for two grown-ups, so it\'s not available while your Nest has kids or more people.' : 'Just the two of you? "Just us two" hides all the kid features.'}
+      ${canSwitch ? '' : ' Only the parent who made the Nest can change this.'}</p></div>`;
 }
 function kidsCard() {
   const kids = state.kids ?? [];
@@ -1343,6 +1453,8 @@ const TABS = [['home', '🏡', 'Home'], ['chat', '💬', 'Chat'], ['calls', '�
 const TITLES = { get home() { return NEST_NAME(); }, chat: 'Chat', calls: 'Calls', journal: 'Journal', board: 'Family Board', play: 'Play', nest: 'My Nest' };
 function render() {
   document.body.dataset.season = season();
+  document.body.classList.toggle('anime', look === 'anime');
+  kindLabels();
   document.body.classList.toggle('kid', state.screen === 'app' && isKid());
   if (state.screen === 'welcome') { $('#app').innerHTML = welcome(); return; }
   if (AUTH[state.screen]) { $('#app').innerHTML = AUTH[state.screen](); $('.authcard input:not([type=checkbox])')?.focus(); return; }
@@ -1352,9 +1464,10 @@ function render() {
     <header class="top"><div class="brand">${LOGO}<div style="min-width:0"><h1>${TITLES[state.tab]}</h1><span class="e2e">🔐 Private · end-to-end encrypted</span></div></div>
       <button class="me-btn" id="meBtn">${av(me, 'sm')}${me.name} ▾</button></header>
     <div id="menu" class="menu hidden">${store.personas().length > 1 ? `<div class="hd">Try it as</div>
-      ${FAMILY.map(m => `<button data-me="${m.id}" class="${m.id === state.me ? 'on' : ''}">${av(m, 'sm')}<span>${m.name}<small>${m.role === 'parent' ? 'Parent' : 'Kid · ' + m.age}</small></span></button>`).join('')}` : ''}
+      ${FAMILY.map(m => `<button data-me="${m.id}" class="${m.id === state.me ? 'on' : ''}">${av(m, 'sm')}<span>${m.name}<small>${m.role === 'parent' ? (isCouple() ? 'Partner' : 'Parent') : 'Kid · ' + m.age}</small></span></button>`).join('')}` : ''}
+      <div class="hd" style="margin-top:6px">Look</div><div class="seg looks" style="margin:0 4px 6px"><button data-look="anime" class="${look === 'anime' ? 'on' : ''}">✨ Anime</button><button data-look="classic" class="${look === 'classic' ? 'on' : ''}">📒 Classic</button></div>
       <div class="hd" style="margin-top:6px">Season</div><div style="padding:0 4px 4px">${seasonPicker()}</div><div class="hd" style="margin-top:6px">Nest</div><button data-tab="nest">🪺 My Nest & privacy</button></div>
-    ${state.trial ? `<div class="trialbar"><span>👀 <b>Trial</b> · made-up family</span><button data-go="switch">Switch person</button><button data-go="welcome">Exit</button></div>` : ''}
+    ${state.trial ? `<div class="trialbar"><span>👀 <b>Trial</b> · made-up ${isCouple() ? 'couple' : 'family'}</span><button data-go="switch">Switch person</button><button data-go="welcome">Exit</button></div>` : ''}
     <main>${view}</main>
     <nav class="nav">${TABS.map(([k, i, l]) => `<button data-tab="${k}" class="${state.tab === k ? 'on' : ''}"><span class="ic">${i}</span>${l}</button>`).join('')}</nav>
   </div>`;
@@ -1387,7 +1500,9 @@ document.addEventListener('click', e => {
   if (d.go === 'switch') { $('#menu').classList.remove('hidden'); return; }
   if (d.go === 'trial') {
     t.disabled = true; t.textContent = 'Opening your Nest… 🔐';
-    store.startDemo().then(() => { state.extrasAt = 0; state.trial = true; state.me = store.me; state.screen = 'app'; state.tab = 'home'; render(); scrollTo(0, 0); toast(`Welcome to ${NEST_NAME()}! You're Mom. Tap Switch person to see it as a kid.`); })
+    const couple = !!d.couple;
+    store.startDemo({ couple }).then(() => { state.extrasAt = 0; state.toolsAt = 0; state.recapAt = 0; state.trial = true; state.me = store.me; state.screen = 'app'; state.tab = 'home'; state.boardTab = 'cal'; state.chat = 'family'; render(); scrollTo(0, 0);
+      toast(couple ? `Welcome to ${NEST_NAME()}! You're Sam. Tap Switch person to see it as Alex.` : `Welcome to ${NEST_NAME()}! You're Mom. Tap Switch person to see it as a kid.`); })
       .catch(err => { t.disabled = false; t.textContent = 'Try again'; toast(err.message); });
     return;
   }
@@ -1396,6 +1511,8 @@ document.addEventListener('click', e => {
   if (d.face) { saveProfile({ face: d.face, photo: null }); return; }
   if (d.col && t.closest('.colors')) { saveProfile({ c: d.col }); return; }
   if (d.prof === 'nophoto') { saveProfile({ photo: null }); return; }
+  if (d.install) { installPrompt?.prompt(); installPrompt?.userChoice.finally(() => { installPrompt = null; refreshView(); }); return; }
+  if (d.look) { look = d.look; try { localStorage.setItem('nest-look', look); } catch {} render(); $('#menu')?.classList.remove('hidden'); toast(look === 'anime' ? '✨ Anime look on' : '📒 Classic look on'); return; }
   if (d.season) { state.season = d.season; try { localStorage.setItem('nest-season', d.season); } catch {} const keep = !$('#menu')?.classList.contains('hidden'); render(); if (keep) $('#menu').classList.remove('hidden'); toast(d.season === 'auto' ? `Auto: it's ${season()} now` : `${SEASONS.find(x => x[0] === d.season)[1]} ${SEASONS.find(x => x[0] === d.season)[2]} look on`); return; }
   if (d.me) { doodle.reset(); state.extrasAt = 0; state.toolsAt = 0; state.recapAt = 0; store.use(d.me).then(() => { state.me = d.me; state.chat = 'family'; state.jfilter = 'all'; render(); toast(`Now viewing as ${who(d.me).name} (${who(d.me).role === 'kid' ? 'Kid' : 'Parent'})`); }); return; }
   if (d.tab != null && d.tab !== '') { doodle.reset(); if (d.tab === 'nest') state.extrasAt = 0; state.tab = d.tab; if (d.tab !== 'play') state.game = null; render(); scrollTo(0, 0); return; }
@@ -1404,10 +1521,18 @@ document.addEventListener('click', e => {
   if (d.sum) { state.jsum = d.sum; render(); return; }
   if (d.bk) { onBackup(d.bk, t); return; }
   if (d.recap) { onRecap(d.recap, t); return; }
+  if (d.kind) {
+    t.disabled = true;
+    store.service.setNestKind(d.kind).then(() => { refreshView(); toast(d.kind === 'couple' ? 'Now a "Just us two" Nest 💞' : 'Now a family Nest 👨‍👩‍👧'); })
+      .catch(err => { toast(err.message); t.disabled = false; });
+    return;
+  }
   if (d.board) { state.boardTab = d.board; render(); scrollTo(0, 0); return; }
   if (d.g) { onTool('g', d.g, d.id, t); return; }
   if (d.c) { onTool('c', d.c, d.id, t); return; }
   if (d.checkin) { onTool('checkin', d.checkin, null, t); return; }
+  if (d.askloc) { onTool('askloc', 'ask', d.askloc, t); return; }
+  if (d.push) { onPush(d.push, t); return; }
   if (d.loc) { onTool('loc', d.loc, d.id, t); return; }
   if (d.cap === 'write') { openWriteCapsule(); return; }
   if (d.cap === 'open') { openCapsuleLetter(d.id, t); return; }
@@ -1453,7 +1578,7 @@ function refreshView() {
   render();
   if (typed && $('#msgIn')) { $('#msgIn').value = typed; if (focused) $('#msgIn').focus(); }
 }
-store.onChange(refreshView);
+store.onChange(kind => { if (kind === 'tools') { state.toolsAt = Date.now(); loadTools().then(refreshView); } else refreshView(); });
 const doodle = createDoodle({ FAMILY, who, state, av, esc, toast, render });
 // The resend button counts down while "Check your email" is on screen.
 setInterval(() => {

@@ -126,6 +126,12 @@ await ok('the kid shares a location with parents only', () => ins('kid', 'Locati
 await refused('a kid cannot make a meal plan', () => ins('kid', 'MealPlan', 'family', ALL));
 await ok('a check-in goes to the family', () => ins('kid', 'CheckIn', 'family', ALL));
 
+// ---------- notifications and "Where are you?" ----------
+await refused('members cannot read push subscriptions', () => as('mom', `select * from public.push_subscriptions`));
+await refused('a kid cannot ask where someone is', () => ins('kid', 'LocationAsk', 'family', ALL, { kidId: 'kid' }));
+await refused('an ask names the kid', () => ins('mom', 'LocationAsk', 'family', ALL));
+await ok('a parent asks where the kid is', () => ins('dad', 'LocationAsk', 'family', ALL, { kidId: 'kid' }));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 await db.end(); await server.stop();
 process.exit(fail ? 1 : 0);

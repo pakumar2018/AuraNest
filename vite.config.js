@@ -19,6 +19,8 @@ export default defineConfig({
     'import.meta.env.AMPLIFY_BACKEND_PUBLISHABLE_KEY': JSON.stringify(process.env.AMPLIFY_BACKEND_PUBLISHABLE_KEY ?? ''),
     // Google Drive backups (src/services/drive.js): a Google OAuth client ID. Public, not a secret; empty = Drive off.
     'import.meta.env.AURA_GOOGLE_CLIENT_ID': JSON.stringify(process.env.GOOGLE_CLIENT_ID ?? ''),
+    // Notifications (public/sw.js, server/notify.mjs): the VAPID public key. Public, not a secret; empty = notifications off.
+    'import.meta.env.AURA_VAPID_PUBLIC_KEY': JSON.stringify(process.env.VAPID_PUBLIC_KEY ?? ''),
   },
   // PREVIEW=1 builds one self-contained HTML file (fonts inlined) for sharing the look-and-feel preview.
   plugins: process.env.PREVIEW ? [viteSingleFile()] : [devApi],

@@ -122,3 +122,49 @@ test('kids\' location: off until a parent turns it on, parents-only, latest only
   assert.equal(await T.shareLocation(f.kid, here), null);
   assert.match(T.mapLink({ lat: 43.66, lng: -79.38 }), /openstreetmap\.org\/\?mlat=43\.66&mlon=-79\.38/);
 });
+
+test('a capsule opens at midnight in the family\'s time zone', async () => {
+  const f = await family();
+  // Late evening in Toronto (UTC-5) is already tomorrow in UTC: sealing for "tomorrow" must still work.
+  const cap = await f.mom.send('Capsule', { vis: 'family', openOn: '2099-01-02', forId: f.kid.me.id, data: { title: 't', sealed: {} } });
+  await f.mom.call('sealCapsule', { capsuleId: cap.id, key: 'k'.repeat(44), tz: -300 });
+  await assert.rejects(f.kid.call('openCapsule', { capsuleId: cap.id }), /Sealed until 2099-01-02/);
+});
+
+test('"Just us two" Nests: no kids, room for two, and back to family any time', async () => {
+  const cloud = createMemoryCloud();
+  const dev = who => createNestService({ transport: cloud.server(who), keystore: memoryKeystore() });
+  const sam = dev('sam'), alex = dev('alex');
+  await sam.createNest({ name: 'Us', kind: 'couple', profile: { name: 'Sam' } });
+  assert.equal(sam.nest.kind, 'couple');
+  await alex.acceptInvite(await sam.createInvite('parent'));
+  await sam.openNest(sam.nest.id); await alex.openNest(sam.nest.id);
+  assert.equal(alex.nest.kind, 'couple', 'the partner sees it too (it is end-to-end encrypted with the Nest)');
+  await assert.rejects(sam.createInvite('parent'), /room for two/);
+  await assert.rejects(sam.createKidLogin('kid.one'), /Family with kids/);
+  await assert.rejects(alex.setNestKind('family'), /parent who made the Nest/);
+  await sam.setNestKind('family');
+  await alex.refresh();
+  assert.equal(alex.nest.kind, 'family');
+  const k = await sam.createKidLogin('kid.one');
+  assert.ok(k.kidId);
+  await sam.refresh();
+  await assert.rejects(sam.setNestKind('couple'), /two grown-ups/);
+});
+
+test('"Where are you?": parents ask, the kid\'s phone answers, and notifications go to the right people', async () => {
+  const f = await family();
+  await assert.rejects(T.askLocation(f.mom, f.kid.me.id), /Kid rules first/);
+  await T.setLocation(f.mom, f.kid.me.id, true);
+  await assert.rejects(T.askLocation(f.kid, f.kid.me.id), /Only parents/);
+  await assert.rejects(f.kid.send('LocationAsk', { vis: 'family', kidId: f.kid.me.id, data: {} }), /Only parents/, 'the cloud checks too');
+  const r = await T.askLocation(f.dad, f.kid.me.id);
+  assert.equal(r.notified, true);
+  assert.deepEqual(f.cloud.notified.at(-1), { kind: 'askLocation', from: f.dad.me.id, to: [f.kid.me.id] });
+  assert.ok(await T.openAsk(f.kid), 'the kid\'s phone sees the request');
+  assert.ok(await T.openAsk(f.mom, f.kid.me.id), 'parents see it is waiting');
+  await T.shareLocation(f.kid, { latitude: 43.6, longitude: -79.4, accuracy: 10 });
+  assert.equal(await T.openAsk(f.kid), null, 'answered');
+  await T.checkIn(f.kid, 'Home');
+  assert.deepEqual(f.cloud.notified.at(-1).to.sort(), [f.mom.me.id, f.dad.me.id].sort(), 'everyone else hears about a check-in');
+});

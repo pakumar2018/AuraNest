@@ -8,16 +8,19 @@ Built on **AWS Amplify Gen 3** for the AWS Builder Center *Amplify Your Ideas* h
 
 ## What it does
 
+Two kinds of Nest: **💞 Just us two** (a couple; all kid features hidden) or **👨‍👩‍👧 Family with kids** (parents and up to 2 kids, up to 4 people). The look is a cozy pastel ✨ anime style by default, with the Classic scrapbook look one tap away.
+
 | | |
 |---|---|
-| 🏡 **Home** | A seasonal scene (auto, winter, spring, summer, autumn), who's online, pinned announcements, what's coming up, and an opt-in AI recap of your week |
-| 💬 **Chat** | Family chat (kids too), Parents-only chat, and an opt-in AI Friend. Photos, videos and voice notes |
-| 📞 **Calls** | WhatsApp-style voice and video calls, 2×2 family calls, screen sharing. Audio and video go device to device |
-| 📒 **Journal** | Write, photo, voice and short-video entries with moods. AI summaries by day, week, month or year |
-| 📅 **Family Board** | Events, repeating reminders, birthdays with countdowns, announcements with reactions |
-| 🎨 **Play** | **Doodle & Guess**: the AI whispers an age-matched word to the artist, everyone else guesses, everyone takes a turn. Plus tic-tac-toe and more |
+| 🏡 **Home** | Seasonal scene, who's in the Nest, pinned announcements, what's coming up, **✅ Home safe** one-tap check-ins, and the weekly family recap |
+| 💬 **Chat** | Family chat (kids too), Parents-only chat, and an opt-in ✨ AI Friend (Amazon Bedrock) |
+| 📒 **Journal** | Entries with moods, shared with the Family, Parents only or just you. **Family recap**: AI writes a weekly recap only when *everyone* says yes, from the entries each person picks |
+| 📅 **Board** | Calendar and reminders · 🛒 **Shopping list** anyone can add to, plus AI meal plans for parents · ⭐ **Chores & stars** for kids · 💌 **Time capsule letters** sealed until a date |
+| 📍 **Kids' location** | Off until a parent turns it on for a kid. Encrypted for parents only, latest place only, and the kid always sees it's on. A parent can ask **"Where are you?"**: the kid's phone answers by itself while Aura Nest is open, or with one tap on the notification |
+| 🎨 **Play** | Doodle & Guess (AI picks an age-matched word) and tic-tac-toe |
+| 📲 **App** | Installable on phones, tablets and computers (Add to Home Screen), with notifications that never carry names or messages |
 
-**Parents and kids.** A Nest has up to 4 members, each a *Parent* or a *Kid*.
+**Parents and kids.**
 
 | | Can share with |
 |---|---|
@@ -25,6 +28,8 @@ Built on **AWS Amplify Gen 3** for the AWS Builder Center *Amplify Your Ideas* h
 | Kids | 👨‍👩‍👧 Family · 👪 Parents only (no private option: parents can always see their kids' journals) |
 
 Kids sign in with a username and a passphrase (at least 3 words) on a device a parent paired, and nowhere else. They need no email, can't invite anyone, and can't be found by anyone.
+
+**Honest limits.** Aura Nest is a web app, so phones only let it read location while it's open (no background tracking). Calls and photo/video uploads are shown in the tour and are next on the list.
 
 ## Privacy and security
 
@@ -82,9 +87,13 @@ aws amplifygen3 local run               # local database + sign-in + the app at 
 ## Deploy
 
 ```bash
-aws amplifygen3 integration connect bedrock --name aura_ai --app aura-nest --env preview \
-  --arn arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-lite-v1:0
-aws amplifygen3 deploy                   # the preview environment; production only after checking it
+aws amplifygen3 integration connect bedrock --name aura_ai --app auranest --env preview \
+  --arn arn:aws:bedrock:us-east-1:<ACCOUNT_ID>:inference-profile/us.amazon.nova-lite-v1:0
+# Notifications (optional): a VAPID key pair. The public key is public; the private key is a secret.
+npx web-push generate-vapid-keys
+aws amplifygen3 var set VAPID_PUBLIC_KEY <public key> --app auranest -e preview
+printf %s "<private key>" | aws amplifygen3 var set VAPID_PRIVATE_KEY --secret --app auranest -e preview
+aws amplifygen3 deploy --app auranest --env preview   # production only after checking preview
 ```
 
 ## Cost (built to stay inside AWS free credits)
@@ -97,9 +106,12 @@ aws amplifygen3 deploy                   # the preview environment; production o
 
 ## Status
 
-- ✅ Look and feel, all screens (made-up demo family)
-- ✅ End-to-end encryption library + tests
-- ✅ Gen 3 backend: database with row level security (checked against real Postgres), sign-in, API for invites, kids' sign-ins and AI
-- ✅ Service layer: chat, journal, board, announcements, reactions, AI Friend run through real encryption, on the real Gen 3 transport or the local stand-in
-- ✅ Two-step sign-in for parents, device approval, kids' username + passphrase on paired devices (service layer + server, tested)
-- ⏳ Next: sign-in / two-step setup / create Nest / invite / add-a-kid and pairing / device list screens, encrypted call set-up, photo and video upload (S3 integration), Google Drive and on-device storage
+- ✅ Gen 3 backend: Postgres with row level security on every table (72 checks against real Postgres), sign-in with email verification, two-step sign-in for parents, device approval
+- ✅ End-to-end encryption for everything: chat, journal, board, lists, check-ins, letters, locations, backups
+- ✅ Kids' sign-in on paired devices, kid rules enforced by the database
+- ✅ AI (Bedrock, Nova Lite): AI Friend, consent-based family recap, meal plans, Doodle & Guess words, with daily limits
+- ✅ Shopping & meals, Home safe, chores & stars, time capsules, kids' location with "Where are you?"
+- ✅ Backups to Google Drive or this device, locked with a passphrase
+- ✅ Installable app, notifications (Web Push), offline page
+- ✅ Couple Nests ("Just us two") and the anime look
+- ⏳ Next: encrypted calls, photo and video upload (S3 integration)

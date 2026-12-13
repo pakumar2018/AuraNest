@@ -25,7 +25,8 @@
     "ai": "^7.1.4",
     "express": "^5.3.0",
     "jsqr": "^1.4.0",
-    "qrcode": "^1.5.4"
+    "qrcode": "^1.5.4",
+    "web-push": "^3.6.7"
   },
   "devDependencies": {
     "@aws-amplifygen3/adapter-nodejs": "^1.0.0",

@@ -83,7 +83,11 @@ export async function mealPlan(svc) {
 
 // ---------- "Home safe" check-ins ----------
 export const PLACES = ['Home', 'School', 'Work', 'Practice', 'Grandma’s'];
-export const checkIn = (svc, place = 'Home') => svc.send('CheckIn', { vis: 'family', data: { place: tidy(place).slice(0, 40) || 'Home' } });
+export async function checkIn(svc, place = 'Home') {
+  const c = await svc.send('CheckIn', { vis: 'family', data: { place: tidy(place).slice(0, 40) || 'Home' } });
+  await svc.call('notify', { nestId: svc.nest.id, kind: 'checkin' }).catch(() => {}); // a notification is a bonus
+  return c;
+}
 // Each person's latest check-in from the last 12 hours.
 export async function recentCheckIns(svc) {
   const latest = {};
@@ -111,7 +115,7 @@ export async function writeCapsule(svc, { forId, openOn, title, letter }, { toda
   if (!tidy(letter)) throw new Error('Write your letter first');
   const { key, sealed } = await sealText(String(letter).slice(0, 20000));
   const cap = await svc.send('Capsule', { vis: 'family', openOn, forId, data: { title: tidy(title).slice(0, 80) || 'A letter for you', sealed } });
-  try { await svc.call('sealCapsule', { capsuleId: cap.id, key }); }
+  try { await svc.call('sealCapsule', { capsuleId: cap.id, key, tz: -new Date().getTimezoneOffset() }); }
   catch (e) { await svc.remove('Capsule', cap.id).catch(() => {}); throw e; }
   return cap;
 }
@@ -188,6 +192,23 @@ export async function shareLocation(svc, { latitude, longitude, accuracy }) {
   const loc = await svc.send('Location', { vis: 'parents', data: { lat: round(latitude), lng: round(longitude), accuracy: Math.round(accuracy || 0), at: new Date().toISOString() } });
   for (const l of old) await svc.remove('Location', l.id).catch(() => {});
   return loc;
+}
+// A parent asks a kid's phone where it is. If the kid's Aura Nest is open it answers by itself; if not, the
+// kid gets a notification and one tap shares it (browsers don't let web apps read location in the background).
+export async function askLocation(svc, kidId) {
+  if (svc.me.role !== 'parent') throw new Error('Only parents can ask');
+  if (!(await locationOn(svc, kidId))) throw new Error('Turn on location for this kid in Kid rules first');
+  const ask = await svc.send('LocationAsk', { vis: 'family', kidId, data: { at: new Date().toISOString() } });
+  const r = await svc.call('notify', { nestId: svc.nest.id, kind: 'askLocation', kidId }).catch(() => ({ sent: 0 }));
+  return { ask, notified: r.sent > 0 };
+}
+// The newest request for a kid that the kid hasn't answered yet (no location shared since), or null.
+export async function openAsk(svc, kidId = svc.me.id) {
+  const [asks, locs] = await Promise.all([svc.list('LocationAsk'), svc.list('Location')]);
+  const ask = asks.filter(a => a.rec.kidId === kidId && Date.now() - new Date(a.createdAt) < 3600e3).sort(byTime).pop();
+  if (!ask) return null;
+  const answered = locs.some(l => l.author === kidId && new Date(l.createdAt) >= new Date(ask.createdAt)); // both cloud times
+  return answered ? null : ask;
 }
 export async function kidLocations(svc) {
   const latest = {};

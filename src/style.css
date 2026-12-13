@@ -487,3 +487,13 @@ body[data-season="spring"] .chip.par, body[data-season="summer"] .chip.par, body
 .capsule.ready .env { animation: wiggle 1.6s ease-in-out infinite; }
 @keyframes wiggle { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-8deg); } 75% { transform: rotate(8deg); } }
 .letter { margin: 12px 0 16px; padding: 18px; border-radius: 18px; background: #FFFBEF; border: 2px solid #F3E3B5; font: 500 17px/1.6 var(--body); }
+.kinds { display: grid; gap: 8px; }
+.kinds label { display: block; cursor: pointer; }
+.kinds input { position: absolute; opacity: 0; }
+.kinds span { display: block; padding: 12px 14px; border-radius: 18px; border: 2px solid var(--line); background: var(--card); }
+.kinds b { font: 600 16px var(--head); }
+.kinds small { display: block; color: var(--ink-2); font-size: 13px; margin-top: 2px; }
+.kinds input:checked + span { border-color: var(--coral); box-shadow: 0 0 0 3px color-mix(in srgb, var(--coral) 20%, transparent); }
+.kinds input:focus-visible + span { outline: 3px solid var(--sky); }
+.seg button:disabled:not(.on) { opacity: .45; cursor: not-allowed; }
+.menu .looks button { display: block; width: auto; text-align: center; padding: 6px 4px; font-size: 13px; }
