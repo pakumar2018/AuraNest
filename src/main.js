@@ -220,7 +220,8 @@ function welcome() {
     <p class="muted small">Your name, email and a password. We’ll send a link to confirm your email.</p>
     <p class="muted small">Kids sign in with a username and passphrase on a device a parent set up. No email needed. <button class="link kidlink" data-go="kid">Kid sign-in</button></p>
     <div class="or"><span>or</span></div>
-    <div class="row2"><button class="btn trial-btn" data-go="trial">👀 Tour: a family</button><button class="btn trial-btn" data-go="trial" data-couple="1">💞 Tour: a couple</button></div>
+    <p class="muted small tourlabel">👀 Take a tour</p>
+    <div class="row2"><button class="btn trial-btn" data-go="trial">👨‍👩‍👧 Family with kids</button><button class="btn trial-btn" data-go="trial" data-couple="1">💞 Just us two</button></div>
     <p class="muted small">Trial mode with made-up people. Nothing is saved or sent.</p>
   </div>`;
 }
@@ -1475,7 +1476,7 @@ function render() {
       ${FAMILY.map(m => `<button data-me="${m.id}" class="${m.id === state.me ? 'on' : ''}">${av(m, 'sm')}<span>${m.name}<small>${m.role === 'parent' ? (adultsOnly() ? 'Partner' : 'Parent') : 'Kid · ' + m.age}</small></span></button>`).join('')}` : ''}
       <div class="hd" style="margin-top:6px">Look</div><div class="seg looks" style="margin:0 4px 6px"><button data-look="anime" class="${look === 'anime' ? 'on' : ''}">✨ Anime</button><button data-look="classic" class="${look === 'classic' ? 'on' : ''}">📒 Classic</button></div>
       <div class="hd" style="margin-top:6px">Season</div><div style="padding:0 4px 4px">${seasonPicker()}</div><div class="hd" style="margin-top:6px">Nest</div><button data-tab="nest">🪺 My Nest & privacy</button></div>
-    ${state.trial ? `<div class="trialbar"><span title="Made-up ${isCouple() ? 'couple' : 'family'}. Nothing is saved or sent.">👀 <b>Trial</b></span><button data-go="switch">Switch person</button><button data-go="trial" ${isCouple() ? '' : 'data-couple="1"'}>${isCouple() ? '👨‍👩‍👧 With kids' : '💞 No kids'}</button><button data-go="welcome">Exit</button></div>` : ''}
+    ${state.trial ? `<div class="trialbar"><span title="Made-up ${isCouple() ? 'couple' : 'family'}. Nothing is saved or sent.">👀 <b>Trial</b></span><button data-go="switch">Switch person</button><button data-go="trial" ${isCouple() ? '' : 'data-couple="1"'}>${isCouple() ? '👨‍👩‍👧 Family with kids' : '💞 Just us two'}</button><button data-go="welcome" aria-label="Exit the tour" title="Exit the tour">✕</button></div>` : ''}
     <main>${view}</main>
     <nav class="nav">${TABS.map(([k, i, l]) => `<button data-tab="${k}" class="${state.tab === k ? 'on' : ''}"><span class="ic">${i}</span>${l}</button>`).join('')}</nav>
   </div>`;
