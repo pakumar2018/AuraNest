@@ -7,13 +7,15 @@ import { acceptInvite, createKidLogin, resetKidDevice, UserError } from './nest-
 import { askAi } from './ai.mjs';
 import { sealCapsule, openCapsule } from './capsules.mjs';
 import { savePush, removePush, notify, webPush } from './notify.mjs';
+import { mediaSettings, setMediaStore, mediaUploadUrl, mediaFinish, mediaDownloadUrl, s3Links } from './media.mjs';
+import { googleFromEnv } from './google.mjs';
 
 // Real connections, made on first use from the variables every deployment (and `local run`) sets.
 // service_role comes from an AWS signature (the environment's role), never from a key in the code.
 function liveDeps() {
   const url = process.env.AMPLIFY_BACKEND_URL, key = process.env.AMPLIFY_BACKEND_PUBLISHABLE_KEY;
   if (!url || !key) throw new Error('AMPLIFY_BACKEND_URL and AMPLIFY_BACKEND_PUBLISHABLE_KEY are not set');
-  let db, admin, model, pusher;
+  let db, admin, model, pusher, links;
   const adminOf = () => (admin ??= createServerAdmin({ baseUrl: `${url}/auth` }));
   const creds = async () => (await import('@aws-sdk/credential-providers')).fromNodeProviderChain();
   return {
@@ -48,6 +50,8 @@ function liveDeps() {
       },
     },
     async push() { return (pusher ??= webPush()); },
+    async s3() { return (links ??= creds().then(s3Links)); },
+    google: googleFromEnv(),
     async generate({ instructions, prompt, maxOutputTokens, temperature }) {
       if (!model) {
         const [{ createAmazonBedrock }, credentialProvider] = await Promise.all([import('@ai-sdk/amazon-bedrock'), creds()]);
@@ -86,6 +90,12 @@ export function createApp(deps) {
   route('/api/askAi', async (caller, body) => askAi(await get().db(), opts => get().generate(opts), caller, body));
   route('/api/sealCapsule', async (caller, body) => sealCapsule(await get().db(), caller, body));
   route('/api/openCapsule', async (caller, body) => openCapsule(await get().db(), caller, body));
+  const media = async () => ({ s3: await get().s3?.(), google: get().google ?? null });
+  route('/api/mediaSettings', async (caller, body) => mediaSettings(await get().db(), await media(), caller, body));
+  route('/api/setMediaStore', async (caller, body) => setMediaStore(await get().db(), await media(), caller, body));
+  route('/api/mediaUploadUrl', async (caller, body) => mediaUploadUrl(await get().db(), await media(), caller, body));
+  route('/api/mediaFinish', async (caller, body) => mediaFinish(await get().db(), await media(), caller, body));
+  route('/api/mediaDownloadUrl', async (caller, body) => mediaDownloadUrl(await get().db(), await media(), caller, body));
   route('/api/savePush', async (caller, body) => savePush(await get().db(), caller, body));
   route('/api/removePush', async (caller, body) => removePush(await get().db(), caller, body));
   route('/api/notify', async (caller, body) => notify(await get().db(), await get().push?.(), caller, body));

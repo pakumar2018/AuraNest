@@ -13,7 +13,7 @@ const FOLDER = 'Aura Nest backups';
 const FOLDER_TYPE = 'application/vnd.google-apps.folder';
 const API = 'https://www.googleapis.com/drive/v3', UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
 
-export function createDrive({ clientId = import.meta.env?.AURA_GOOGLE_CLIENT_ID, fetchImpl = (...a) => globalThis.fetch(...a), loadGoogle = loadGis } = {}) {
+export function createDrive({ clientId = import.meta.env?.AURA_GOOGLE_CLIENT_ID, apiKey = import.meta.env?.AURA_GOOGLE_API_KEY, fetchImpl = (...a) => globalThis.fetch(...a), loadGoogle = loadGis } = {}) {
   let token = null, expiresAt = 0, folderId = null;
 
   async function getToken({ prompt } = {}) {
@@ -41,15 +41,14 @@ export function createDrive({ clientId = import.meta.env?.AURA_GOOGLE_CLIENT_ID,
     return res;
   }
 
-  async function folder() {
-    if (folderId) return folderId;
-    const q = encodeURIComponent(`name='${FOLDER}' and mimeType='${FOLDER_TYPE}' and trashed=false`);
+  async function findOrMake(name) {
+    const q = encodeURIComponent(`name='${name}' and mimeType='${FOLDER_TYPE}' and trashed=false`);
     const found = await (await call(`${API}/files?q=${q}&fields=files(id)&spaces=drive`)).json();
-    folderId = found.files?.[0]?.id ?? (await (await call(`${API}/files?fields=id`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: FOLDER, mimeType: FOLDER_TYPE }),
+    return found.files?.[0]?.id ?? (await (await call(`${API}/files?fields=id`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, mimeType: FOLDER_TYPE }),
     })).json()).id;
-    return folderId;
   }
+  const folder = async () => (folderId ??= await findOrMake(FOLDER));
 
   return {
     available: () => !!clientId,
@@ -71,6 +70,29 @@ export function createDrive({ clientId = import.meta.env?.AURA_GOOGLE_CLIENT_ID,
     async download(fileId) {
       if (!/^[\w-]+$/.test(fileId)) throw new Error('That backup can’t be opened.');
       return (await call(`${API}/files/${fileId}?alt=media`)).text();
+    },
+    // Photos and videos (media.js, server/media.mjs). The parent who made the Nest connects their Drive for the whole
+    // Nest: Google's window gives a one-time code, and our server turns it into lasting access to the files Aura
+    // Nest creates (drive.file) and nothing else. Locked files are shared by link so the family's phones can fetch
+    // them without their own Google sign-in; whoever had a link would only get scrambled bytes.
+    mediaAvailable: () => !!clientId && !!apiKey,
+    async nestCode() {
+      if (!clientId) throw new Error('Google Drive isn’t set up for this app yet.');
+      const google = await loadGoogle();
+      return new Promise((resolve, reject) => {
+        google.accounts.oauth2.initCodeClient({
+          client_id: clientId, scope: SCOPE, ux_mode: 'popup', select_account: true,
+          callback: r => (r.error || !r.code ? reject(new Error(r.error === 'access_denied' ? 'Google Drive wasn’t connected.' : 'Google sign-in didn’t finish. Try again.')) : resolve(r.code)),
+          error_callback: () => reject(new Error('The Google window was closed before connecting.')),
+        }).requestCode();
+      });
+    },
+    async fetchShared(fileId) {
+      if (!/^[\w-]{10,}$/.test(fileId ?? '')) throw new Error('This photo or video can’t be opened.');
+      if (!apiKey) throw new Error('Google Drive photos aren’t set up for this app yet.');
+      const res = await fetchImpl(`${API}/files/${fileId}?alt=media&key=${encodeURIComponent(apiKey)}`);
+      if (!res.ok) throw new Error(res.status === 404 ? 'This photo or video was removed from Google Drive.' : 'This photo or video couldn’t be loaded from Google Drive.');
+      return new Uint8Array(await res.arrayBuffer());
     },
     async disconnect() {
       if (token) { try { (await loadGoogle()).accounts.oauth2.revoke(token, () => {}); } catch { /* already gone */ } }

@@ -19,6 +19,8 @@ export default defineConfig({
     'import.meta.env.AMPLIFY_BACKEND_PUBLISHABLE_KEY': JSON.stringify(process.env.AMPLIFY_BACKEND_PUBLISHABLE_KEY ?? ''),
     // Google Drive backups (src/services/drive.js): a Google OAuth client ID. Public, not a secret; empty = Drive off.
     'import.meta.env.AURA_GOOGLE_CLIENT_ID': JSON.stringify(process.env.GOOGLE_CLIENT_ID ?? ''),
+    // Photos in the main account's Google Drive are fetched with a public, restricted browser API key (Drive API only).
+    'import.meta.env.AURA_GOOGLE_API_KEY': JSON.stringify(process.env.GOOGLE_API_KEY ?? ''),
     // Notifications (public/sw.js, server/notify.mjs): the VAPID public key. Public, not a secret; empty = notifications off.
     'import.meta.env.AURA_VAPID_PUBLIC_KEY': JSON.stringify(process.env.VAPID_PUBLIC_KEY ?? ''),
   },

@@ -271,11 +271,12 @@ export function createNestService({ transport, keystore, deviceLabel = 'This dev
       }
       return out.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
     },
-    subscribe(model, cb) {
+    // opts.every: how often to look for new ones (ms, or a function giving ms), where the transport polls.
+    subscribe(model, cb, opts) {
       ready();
       return transport.subscribe(model, S.nest.id, async r => {
         try { cb({ id: r.id, author: r.owner, vis: r.vis, createdAt: r.createdAt, data: await open(r.payload), rec: r }); } catch { /* not for me */ }
-      });
+      }, opts);
     },
     // Re-encrypt one of my own records with new content (same id, same audience).
     async edit(model, item, data) {
@@ -285,7 +286,7 @@ export function createNestService({ transport, keystore, deviceLabel = 'This dev
     },
     async remove(model, id) { ready(); return transport.remove(model, id); },
     // Time capsules (server/capsules.mjs).
-    async call(name, args) { if (!['sealCapsule', 'openCapsule', 'savePush', 'removePush', 'notify'].includes(name)) throw new Error('Unknown action'); return transport.call(name, args); },
+    async call(name, args) { if (!['sealCapsule', 'openCapsule', 'savePush', 'removePush', 'notify', 'mediaSettings', 'setMediaStore', 'mediaUploadUrl', 'mediaFinish', 'mediaDownloadUrl', 'mediaPut', 'mediaGet'].includes(name)) throw new Error('Unknown action'); return transport.call(name, args); },
     async askAi(mode, text, age, extra = {}) { return transport.call('askAi', { mode, text, age, ...extra }); },
     safetyCodeWith: memberId => C.safetyCode(S.me.publicJwk, S.nest.members.find(m => m.id === memberId).publicJwk),
   };

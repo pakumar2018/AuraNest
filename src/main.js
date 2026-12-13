@@ -10,6 +10,8 @@ import * as auth from './services/auth.js';
 import { backend } from './services/backend.js';
 import * as backup from './services/backup.js';
 import * as tools from './services/family-tools.js';
+import * as media from './services/media.js';
+import { createCalls } from './services/calls.js';
 import { createDrive } from './services/drive.js';
 import { createGen3Transport } from './services/gen3-transport.js';
 import { createNestService } from './services/nest-service.js';
@@ -280,20 +282,20 @@ function chat() {
   }
   return `<div class="pad" style="padding-top:6px"><div class="seg">${tabs.map(([k, l]) => `<button data-chat="${k}" class="${state.chat === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
   ${body}
-  <form class="composer" id="send"><button type="button" class="circle" title="Photo or video">📷</button><button type="button" class="circle" title="Voice note">🎙️</button>
+  <form class="composer" id="send">${state.chat === 'ai' ? '' : '<label class="circle" title="Send a photo or video" aria-label="Send a photo or video">📷<input type="file" id="chatMedia" accept="image/*,video/*" hidden></label>'}
     <input id="msgIn" placeholder="${state.chat === 'ai' ? 'Talk to your AI Friend…' : 'Message'}" autocomplete="off"><button class="circle go" title="Send">➤</button></form>`;
 }
 function bubble(m) {
   const p = who(m.from), mine = m.from === state.me;
   return `<div class="msg ${mine ? 'mine' : ''}">${av(p, 'sm')}<div class="bub">${mine ? '' : `<div class="who" style="--c:${p.c}">${p.name}</div>`}
-    ${esc(m.text)}${m.photo ? `<div class="ph">${m.photo}</div>` : ''}${m.t ? `<div class="t">${m.t} ✓✓</div>` : ''}</div></div>`;
+    ${m.media ? mediaThumb(m.media, `m:${m.id}`) : ''}${esc(m.text)}${m.photo && !m.media ? `<div class="ph">${m.photo}</div>` : ''}${m.t ? `<div class="t">${m.t} ✓✓</div>` : ''}</div></div>`;
 }
 
 function calls() {
   const others = FAMILY.filter(m => m.id !== state.me);
   return `<div class="pad stack" style="padding-top:8px">
-    <button class="card bigcall" data-call="group" style="width:100%;text-align:left"><div class="stackav">${FAMILY.map(m => av(m, 'sm')).join('')}</div>
-      <div><h3>Family call</h3><span class="small" style="font-weight:700">Everyone on video, up to 4</span></div></button>
+    ${FAMILY.length < 3 && !isTour() ? '' : `<button class="card bigcall" data-call="group" style="width:100%;text-align:left"><div class="stackav">${FAMILY.map(m => av(m, 'sm')).join('')}</div>
+      <div><h3>Family call</h3><span class="small" style="font-weight:700">Everyone on video, up to 4</span></div></button>`}
     <div class="card" style="padding:4px 12px">
       ${others.map(m => `<div class="callrow">${av(m, '', true)}<div class="nm">${m.name}<small>${m.on ? 'Online now' : isTour() ? 'Last seen 2h ago' : ''}</small></div>
         <button class="callbtn" data-call="voice:${m.id}" title="Voice call">📞</button><button class="callbtn v" data-call="video:${m.id}" title="Video call">🎥</button></div>`).join('')}
@@ -303,7 +305,7 @@ function calls() {
       <div class="today-item"><span class="when">📞</span><span class="what">Dad<br><span class="muted small">Yesterday · 6 min</span></span></div>
       <div class="today-item"><span class="when">↙️</span><span class="what" style="color:#E2483D">Missed: Anya<br><span class="muted small">Mon 3:12 PM</span></span></div>
     </div>` : `<div class="card"><h3 style="font-size:17px">Recent</h3><p class="muted small" style="margin:6px 0 2px">No calls yet. Only the people in your Nest can call you.</p></div>`}
-    <p class="muted small" style="text-align:center">🔐 Calls go straight between your devices and are end-to-end encrypted.${isKid() ? '' : ' Screen sharing is in the call menu.'}</p>
+    <p class="muted small" style="text-align:center">🔐 Calls go straight between your devices and are end-to-end encrypted.${isTour() ? (isKid() ? '' : ' Screen sharing is in the call menu.') : ' Allow the microphone and camera when your browser asks.'}</p>
   </div>`;
 }
 
@@ -587,6 +589,7 @@ function entryCard(e) {
   const p = who(e.by);
   const thumb = e.kind === 'voice' ? `<div class="thumb" style="background:#F6EEFA">🎙️</div>`
     : e.kind === 'text' ? `<div class="thumb" style="background:#FFF3D6">✏️</div>`
+    : e.media ? `<button class="thumb" data-media="e:${e.id}" aria-label="Open the ${e.media.kind}" style="background:#eee center/cover url('${e.media.thumb}')">${e.media.kind === 'video' ? '<span class="play">▶</span>' : ''}</button>`
     : e.photo ? `<div class="thumb" style="background:#eee center/cover url('${e.photo}')"></div>`
     : `<div class="thumb" style="background:${e.bg}">${e.thumb || '📷'}${e.kind === 'video' ? '<span style="position:absolute;font-size:20px">▶️</span>' : ''}</div>`;
   return `<div class="card entry" style="position:relative">${thumb}<div class="body">
@@ -700,6 +703,7 @@ function storageCard() {
     : '<button class="tb" data-bk="drive-on">Connect Google Drive</button>';
   return `<div class="card"><h3 style="font-size:17px;margin-bottom:10px">Where your Nest is saved</h3><div class="saves">
     <div class="save"><span class="ic">🔐</span><div><b>Aura cloud</b> <span class="chip fam">On</span><p class="muted small">Your family's live copy, so everyone's phones stay in sync. End-to-end encrypted: we can't read it.</p></div></div>
+    ${mediaChoice()}
     <div class="save"><span class="ic">🟢</span><div><b>My Google Drive</b>${d.last ? ` <span class="muted small">· last backup ${esc(when(d.last))}</span>` : ''}<p class="muted small">A locked backup in an “Aura Nest backups” folder in <b>your</b> Drive. Aura Nest can only see files it made.</p><div class="btnrow">${driveBtns}</div></div></div>
     <div class="save"><span class="ic">📱</span><div><b>This device</b><p class="muted small">A locked backup file on your phone or computer. Save it to Files, iCloud, a USB stick: anywhere you trust.</p><div class="btnrow"><button class="tb" data-bk="device-save">Save a backup</button><button class="tb" data-bk="device-restore">Restore from a file</button></div></div></div>
   </div><p class="muted small" style="margin:10px 0 0">🔑 Backups are locked with a passphrase you choose. Without it nobody can open them, not even us, so keep it somewhere safe.</p></div>`;
@@ -834,6 +838,90 @@ function openCall(kind) {
   });
   document.body.append(el); draw();
 }
+// ---------- real calls (src/services/calls.js): phone to phone, end-to-end encrypted ----------
+let callsApi = null, callEl = null, callTimer = null, ringStop = null;
+const callUi = { muted: false, camOff: false };
+// One call engine per signed-in device; none in the tour (the tour shows a pretend call screen).
+function syncCalls() {
+  const svc = store.service, real = state.screen === 'app' && !state.trial && svc?.nest && !svc.nest.pending;
+  if (!real) { if (callsApi) { callsApi = null; store.useSignals(null); } return; }
+  if (callsApi?.svc === svc) return;
+  callsApi = createCalls(svc, { onChange: renderCall });
+  callsApi.svc = svc;
+  store.useSignals({
+    handle: x => callsApi.handle(x),
+    fast: () => { const c = callsApi?.current; return !!c && (c.status !== 'live' || [...c.peers.values()].some(p => p.state !== 'connected')); },
+  });
+}
+async function startCall(spec) {
+  syncCalls();
+  const [kind, id] = spec.split(':');
+  const to = kind === 'group' ? FAMILY.filter(m => m.id !== state.me).map(m => m.id).slice(0, 3) : [id];
+  try { callUi.muted = false; callUi.camOff = false; await callsApi.start(kind === 'voice' ? 'voice' : 'video', to); }
+  catch (e) { toast(e.message); }
+}
+function ring(on) {
+  ringStop?.(); ringStop = null;
+  if (!on) return;
+  let ctx, t;
+  try {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const beep = () => { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = 660; g.gain.value = 0.08; o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.35);
+      const o2 = ctx.createOscillator(); o2.frequency.value = 880; o2.connect(g); o2.start(ctx.currentTime + 0.45); o2.stop(ctx.currentTime + 0.8); };
+    beep(); t = setInterval(beep, 2200);
+  } catch { /* no sound */ }
+  navigator.vibrate?.([400, 200, 400, 1200, 400, 200, 400]);
+  ringStop = () => { clearInterval(t); ctx?.close?.(); navigator.vibrate?.(0); };
+}
+const clockOf = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+function renderCall(c) {
+  if (!c || c.status === 'ended') {
+    ring(false); clearInterval(callTimer); callEl?.remove(); callEl = null;
+    if (c?.note) toast(`${c.note}${c.startedAt ? ` · ${clockOf(Date.now() - c.startedAt)}` : ''}`);
+    return;
+  }
+  ring(c.status === 'ringing');
+  if (!callEl) { callEl = document.createElement('div'); callEl.className = 'call'; document.body.append(callEl); callEl.addEventListener('click', onCallClick); }
+  const others = [...new Set([c.from, ...c.to])].filter(id => id !== state.me).map(who).filter(Boolean);
+  const title = others.length > 1 ? esc(NEST_NAME()) : esc(others[0]?.name ?? 'Call');
+  const video = c.kind === 'video', remotes = [...c.peers.values()].filter(p => p.stream);
+  let feed, controls;
+  if (c.status === 'ringing') {
+    feed = `<div class="voice">${av(who(c.from), 'ring')}<div class="callwho">${esc(who(c.from)?.name ?? 'Someone')}</div><div class="callsub">${video ? '📹 Video call' : '📞 Voice call'}${c.to.length > 1 ? ' · family call' : ''}</div></div>`;
+    controls = '<button data-cc="decline" class="end" title="Decline" aria-label="Decline">📞</button><button data-cc="accept" class="accept" title="Answer" aria-label="Answer">📞</button>';
+  } else {
+    const waiting = !remotes.length;
+    if (video && !waiting) {
+      feed = remotes.length === 1
+        ? `<video class="remote" data-peer="${remotes[0].id}" autoplay playsinline></video><div class="pip"><video class="local" autoplay playsinline muted></video></div>`
+        : `<div class="grid4">${remotes.map(p => `<div class="vid"><video class="remote" data-peer="${p.id}" autoplay playsinline></video><span class="lbl">${esc(who(p.id)?.name ?? '')}</span></div>`).join('')}<div class="vid"><video class="local" autoplay playsinline muted></video><span class="lbl">You</span></div></div>`;
+    } else {
+      feed = `<div class="voice">${others.map(m => av(m, waiting ? 'ring' : '')).join('')}<div class="callwho">${title}</div>
+        <div class="callsub">${waiting ? (c.status === 'calling' ? 'Calling…' : 'Connecting…') : '<span class="timer">0:00</span>'}</div>
+        ${video ? '<video class="local mini" autoplay playsinline muted></video>' : ''}${remotes.map(p => `<audio data-peer="${p.id}" autoplay></audio>`).join('')}</div>`;
+    }
+    controls = `<button data-cc="mic" class="${callUi.muted ? 'off' : ''}" title="Mute" aria-label="Mute">${callUi.muted ? '🔇' : '🎙️'}</button>
+      ${video ? `<button data-cc="cam" class="${callUi.camOff ? 'off' : ''}" title="Camera" aria-label="Camera">${callUi.camOff ? '🚫' : '📹'}</button>` : ''}
+      <button data-cc="end" class="end" title="Hang up" aria-label="Hang up">📞</button>`;
+  }
+  callEl.innerHTML = `<div class="feed">${feed}
+    <div class="head"><h3>${c.status === 'ringing' ? '' : title}</h3><div class="e2e">🔐 End-to-end encrypted · phone to phone${c.note ? `<br>${esc(c.note)}` : ''}</div></div></div>
+    <div class="controls">${controls}</div>`;
+  callEl.querySelectorAll('[data-peer]').forEach(v => { const p = c.peers.get(v.dataset.peer); if (p?.stream) v.srcObject = p.stream; });
+  callEl.querySelectorAll('video.local').forEach(v => { if (c.local) v.srcObject = c.local; });
+  clearInterval(callTimer);
+  callTimer = setInterval(() => { const t = callEl?.querySelector('.timer'); if (t && c.startedAt) t.textContent = clockOf(Date.now() - c.startedAt); }, 1000);
+}
+if (import.meta.env?.DEV) window.__aura = { renderCall }; // development only: lets the call screens be checked
+function onCallClick(e) {
+  const a = e.target.closest('[data-cc]')?.dataset.cc; if (!a || !callsApi) return;
+  if (a === 'accept') callsApi.accept().catch(err => { toast(err.message); callsApi.decline().catch(() => {}); });
+  if (a === 'decline') callsApi.decline().catch(() => {});
+  if (a === 'end') callsApi.hangUp().catch(() => {});
+  if (a === 'mic') { callUi.muted = !callUi.muted; callsApi.setMuted(callUi.muted); }
+  if (a === 'cam') { callUi.camOff = !callUi.camOff; callsApi.setCamera(!callUi.camOff); }
+}
+
 // Drag the small preview to any corner; a tap (no drag) swaps the two videos, like WhatsApp.
 function dragPip(pip, onTap) {
   let sx, sy, ox, oy, moved = false;
@@ -859,17 +947,116 @@ function dragPip(pip, onTap) {
   });
 }
 
+// ---------- photos and videos (src/services/media.js) ----------
+function mediaThumb(ref, id) {
+  const ratio = ref.w && ref.h ? Math.max(0.6, Math.min(1.6, ref.w / ref.h)) : 1.33;
+  return `<button class="ph media" data-media="${id}" style="aspect-ratio:${ratio}" aria-label="Open the ${ref.kind}"><img src="${ref.thumb}" alt="">
+    ${ref.kind === 'video' ? `<span class="play">▶</span>${ref.seconds ? `<span class="dur">${Math.floor(ref.seconds / 60)}:${String(ref.seconds % 60).padStart(2, '0')}</span>` : ''}` : ''}</button>`;
+}
+function findMedia(id) {
+  const [t, key] = [id.slice(0, 1), id.slice(2)];
+  return t === 'm' ? MESSAGES.find(m => m.id === key)?.media : ENTRIES.find(e => e.id === key)?.media;
+}
+async function openViewer(id) {
+  const ref = findMedia(id); if (!ref) return;
+  const w = sheet(`<div class="viewer"><img src="${ref.thumb}" alt="" class="blur"><p class="muted small" style="text-align:center">🔐 Unlocking…</p></div>
+    <button class="btn block" data-close style="margin-top:10px">Close</button>`);
+  try {
+    const url = await media.openMedia(store.service, ref, { drive });
+    const v = w.querySelector('.viewer'); if (!v) return;
+    v.innerHTML = ref.kind === 'video' ? `<video src="${url}" controls autoplay playsinline></video>` : `<img src="${url}" alt="">`;
+  } catch (e) { const p = w.querySelector('.viewer p'); if (p) p.textContent = e.message; }
+}
+// Shrink and preview on the phone, then lock and upload to where this person keeps their photos.
+async function pickMedia(file) {
+  if (!file) return null;
+  const prepared = await media.prepareMedia(file);
+  return prepared;
+}
+// Lock and upload to where the Nest keeps its files. A full Aura cloud asks before removing the oldest ones.
+async function uploadMedia(prepared) {
+  let saved;
+  try { saved = await media.saveMedia(store.service, prepared); }
+  catch (e) {
+    if (!e.full) throw e;
+    if (!(await confirmPurge(e.full))) throw new Error('Not sent. Nothing was removed.');
+    saved = await media.saveMedia(store.service, prepared, { purge: true });
+  }
+  const u = media.lastUsage;
+  if (u && u.used / u.quota >= 0.9) setTimeout(() => toast(`Your Aura cloud is ${Math.round((u.used / u.quota) * 100)}% full. When it's full, the oldest photos and videos make room.`), 2500);
+  state.mediaSet = null;
+  return media.refOf(saved, prepared);
+}
+const sizeText = b => (b >= 1024 ** 3 ? `${+(b / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 1024 ** 2))} MB`);
+function confirmPurge(full) {
+  return new Promise(resolve => {
+    const since = full.oldest ? new Date(full.oldest).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+    const w = sheet(`<h2>☁️ Your Aura cloud is full</h2>
+      <p>Your Nest has used ${sizeText(full.used)} of its ${sizeText(full.quota)}. To send this, Aura Nest will <b>remove your ${full.removes === 1 ? 'oldest photo or video' : `${full.removes} oldest photos and videos`}</b>${since ? ` (from ${esc(since)})` : ''}. They can't be brought back.</p>
+      <p class="muted small">To keep everything, the parent who made the Nest can switch to Google Drive in My Nest, or you can save backups first.</p>
+      <div style="display:flex;gap:10px"><button class="btn" style="flex:1" data-pick="no">Don't send</button><button class="btn primary" style="flex:2" data-pick="yes">Remove oldest and send</button></div>`);
+    w.addEventListener('click', e => { const p = e.target.closest('[data-pick]')?.dataset.pick; if (!p) return; w.remove(); resolve(p === 'yes'); });
+    new MutationObserver((_, o) => { if (!w.isConnected) { o.disconnect(); resolve(false); } }).observe(document.body, { childList: true });
+  });
+}
+function openSendMedia(prepared) {
+  const w = sheet(`<h2>${prepared.kind === 'video' ? '🎬 Send a video' : '📷 Send a photo'}</h2>
+    <div class="viewer"><img src="${prepared.thumb}" alt="">${prepared.kind === 'video' ? '<span class="play big">▶</span>' : ''}</div>
+    <form class="authform" novalidate style="margin-top:10px">${field('Add a message (optional)', 'name="text" maxlength="500" autocomplete="off"')}${errLine}
+      <p class="muted small" style="margin:0">🔐 Locked on this phone before it leaves, then saved where your Nest keeps its photos.</p>
+      <div style="display:flex;gap:10px"><button type="button" class="btn" style="flex:1" data-close>Cancel</button><button class="btn primary" style="flex:2">Send</button></div></form>`);
+  const f = w.querySelector('form');
+  f.addEventListener('submit', e => { e.preventDefault(); e.stopPropagation(); busy(f, async () => {
+    const ref = await uploadMedia(prepared);
+    await store.sendMessage(state.chat, new FormData(f).get('text')?.toString().trim() || '', ref);
+    w.remove(); toast(prepared.kind === 'video' ? 'Video sent 🎬' : 'Photo sent 📷');
+  }); });
+}
+document.addEventListener('change', async e => {
+  if (e.target.id !== 'chatMedia') return;
+  const file = e.target.files?.[0]; e.target.value = '';
+  try { const p = await pickMedia(file); if (p) openSendMedia(p); } catch (err) { toast(err.message); }
+});
+// Where the whole Nest's photos and videos are saved: the choice of the parent who made the Nest.
+function mediaChoice() {
+  const m = state.mediaSet;
+  if (!m) { if (!state.mediaLoading && store.service?.nest) { state.mediaLoading = true; store.service.call('mediaSettings', { nestId: store.service.nest.id }).then(r => { state.mediaSet = r; }).catch(() => {}).finally(() => { state.mediaLoading = false; refreshView(); }); } return ''; }
+  const pct = Math.min(100, Math.round((m.used / m.quota) * 100));
+  const buttons = m.canChange ? `<div class="seg" style="margin-top:8px"><button data-mstore="aura" class="${m.store === 'aura' ? 'on' : ''}">🔐 Aura cloud</button><button data-mstore="drive" class="${m.store === 'drive' ? 'on' : ''}" ${m.driveAvailable && drive.mediaAvailable() ? '' : 'disabled'}>🟢 My Google Drive</button></div>
+    ${m.driveAvailable && drive.mediaAvailable() ? '' : '<p class="muted small" style="margin:4px 0 0">Google Drive for photos is coming soon.</p>'}` : '';
+  return `<div class="save"><span class="ic">🖼️</span><div><b>Photos and videos</b> <span class="chip ${m.store === 'drive' ? 'fam' : 'ai'}">${m.store === 'drive' ? 'Google Drive' : 'Aura cloud'}</span>
+    <p class="muted small">${m.store === 'drive' ? 'Everyone\'s photos and videos go to the Google Drive of the parent who made the Nest, in an "Aura Nest photos" folder.'
+      : `Everyone's photos and videos share ${sizeText(m.quota)} in the Aura cloud. When it's full, sending more asks first, then removes the oldest.`} Locked on the phone first, so the storage only holds scrambled files.</p>
+    ${m.store === 'aura' ? `<div class="meter"><i style="width:${pct}%"></i></div><p class="muted small" style="margin:2px 0 0">${sizeText(m.used)} of ${sizeText(m.quota)} used</p>` : ''}
+    ${buttons}${m.canChange ? '' : '<p class="muted small" style="margin:4px 0 0">The parent who made the Nest chooses this.</p>'}</div></div>`;
+}
+async function setMediaStore(storeName, el) {
+  const svc = store.service; el.disabled = true;
+  try {
+    if (storeName === 'drive') {
+      const code = await drive.nestCode();
+      state.mediaSet = await svc.call('setMediaStore', { nestId: svc.nest.id, store: 'drive', code });
+      toast('Photos and videos now go to your Google Drive 🟢');
+    } else {
+      state.mediaSet = await svc.call('setMediaStore', { nestId: svc.nest.id, store: 'aura' });
+      toast('Photos and videos now go to your Aura cloud 🔐');
+    }
+    refreshView();
+  } catch (e) { toast(e.message); if (el.isConnected) el.disabled = false; }
+}
+
 // ---------- new entry / event sheet ----------
 function openSheet(kind) {
   const titles = { text: '✏️ Write', photo: '📷 Photo moment', voice: '🎙️ Voice note', video: '🎬 Short video', event: '📅 Event or reminder', announce: '📣 Announcement' };
   const opts = isKid() ? ['family', 'parents'] : adultsOnly() ? ['family', 'me'] : ['family', 'parents', 'me'];
   const desc = { family: adultsOnly() ? 'Both of you' : 'Everyone in the Nest, kids too', parents: 'Only ' + parentNames(), me: 'Only you. Not even family.' };
   const wrap = document.createElement('div'); wrap.className = 'sheet-wrap';
-  const media = kind === 'photo' ? '<label class="card" id="shPick" style="height:170px;display:grid;place-items:center;font-size:44px;background:linear-gradient(135deg,#FFD9A8,#FFB8C6);cursor:pointer;overflow:hidden;padding:0">📷<span class="small" style="font-weight:700">Tap to take or pick a photo</span><input id="shPhoto" type="file" accept="image/*" hidden></label>'
+  const mediaBox = kind === 'photo' || kind === 'video' ? `<label class="card" id="shPick" style="height:170px;display:grid;place-items:center;font-size:44px;background:linear-gradient(135deg,${kind === 'video' ? '#C9F2D0,#9BE3F2' : '#FFD9A8,#FFB8C6'});cursor:pointer;overflow:hidden;padding:0;position:relative">${kind === 'video' ? '🎬' : '📷'}<span class="small" style="font-weight:700">${kind === 'video' ? `Pick or record a video (up to ${media.MAX_VIDEO_SECONDS} sec)` : 'Pick or take a photo'}</span><input id="shPhoto" type="file" accept="${kind === 'video' ? 'video/*' : 'image/*'}" hidden></label>` : '';
+  const oldMedia = kind === 'photo' ? '<label class="card" id="shPick" style="height:170px;display:grid;place-items:center;font-size:44px;background:linear-gradient(135deg,#FFD9A8,#FFB8C6);cursor:pointer;overflow:hidden;padding:0">📷<span class="small" style="font-weight:700">Tap to take or pick a photo</span><input id="shPhoto" type="file" accept="image/*" hidden></label>'
     : kind === 'video' ? '<div class="card" style="height:150px;display:grid;place-items:center;font-size:44px;background:linear-gradient(135deg,#C9F2D0,#9BE3F2)">🎬<span class="small" style="font-weight:700">Record up to 60 seconds</span></div>'
     : kind === 'voice' ? '<div class="card" style="text-align:center"><button class="circle go" style="width:76px;height:76px;font-size:32px;margin:0 auto">🎙️</button><p class="muted small" style="margin:8px 0 0">Tap and talk. Words appear as text too.</p></div>' : '';
   const isEvent = kind === 'event', isAnn = kind === 'announce';
-  wrap.innerHTML = `<div class="sheet"><h2>${titles[kind]}</h2>${media}
+  wrap.innerHTML = `<div class="sheet"><h2>${titles[kind]}</h2>${mediaBox || oldMedia}
     ${isEvent ? `<input id="shTitle" class="card" style="width:100%;margin-top:10px" placeholder="What? e.g. Soccer practice" maxlength="80"><div style="display:flex;gap:8px;margin-top:10px"><input id="shDate" class="card" type="date" value="${new Date().toISOString().slice(0, 10)}" style="flex:1"><input id="shTime" class="card" type="time" value="10:00" style="flex:1"></div>
       <div class="seg" id="shRepeat" style="margin-top:10px">${['Once', 'Weekly', 'Monthly', '🎂 Yearly'].map((r, i) => `<button type="button" data-rep="${i}" class="${i ? '' : 'on'}">${r}</button>`).join('')}</div>`
       : `<textarea id="shText" maxlength="4000" placeholder="${isAnn ? 'Tell the whole family…' : isKid() ? 'What happened today? 🌈' : 'What do you want to remember?'}" style="margin-top:10px"></textarea>`}
@@ -883,11 +1070,12 @@ function openSheet(kind) {
     const rp = e.target.closest('[data-rep]'); if (rp) wrap.querySelectorAll('[data-rep]').forEach(b => b.classList.toggle('on', b === rp));
     if (e.target.closest('[data-save]')) save();
   });
-  let photo = null;
+  let picked = null;
   wrap.querySelector('#shPhoto')?.addEventListener('change', async ev => {
     const f = ev.target.files[0]; if (!f) return;
-    photo = await shrinkPhoto(f, 720);
-    const pick = wrap.querySelector('#shPick'); pick.innerHTML = `<img src="${photo}" alt="" style="width:100%;height:100%;object-fit:cover">`;
+    try { picked = await pickMedia(f); } catch (err) { return toast(err.message); }
+    const pick = wrap.querySelector('#shPick');
+    pick.innerHTML = `<img src="${picked.thumb}" alt="" style="width:100%;height:100%;object-fit:cover">${picked.kind === 'video' ? '<span class="play big">▶</span>' : ''}`;
   });
   async function save() {
     const vis = wrap.querySelector('input[name=vis]:checked')?.value || 'family';
@@ -901,10 +1089,13 @@ function openSheet(kind) {
         const when = new Date(at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
         await store.saveEvent(vis, { at, title, repeat: rep, sub: [rep, when].filter(Boolean).join(' · '), dot: '#2F8F7A' });
       } else {
-        if (!text && !photo) return toast('Add a few words or a photo');
+        if (!text && !picked) return toast(kind === 'video' ? 'Add a video or a few words' : 'Add a few words or a photo');
+        const saveBtn = wrap.querySelector('[data-save]'); saveBtn.disabled = true; saveBtn.textContent = picked ? '🔐 Locking and uploading…' : '🔐 Saving…';
+        let ref = null;
+        try { ref = picked ? await uploadMedia(picked) : null; } catch (err) { saveBtn.disabled = false; saveBtn.textContent = '🔐 Save'; return toast(err.message); }
         const [first, ...rest] = text.split('\n');
         const mood = wrap.querySelector('[data-mood].on')?.textContent || '😊';
-        await store.saveEntry(vis, kind, { title: first.slice(0, 80) || titles[kind].slice(2), note: rest.join('\n').trim() || (first.length > 80 ? first : ''), mood, photo, thumb: kind === 'photo' ? '📷' : kind === 'video' ? '🎬' : undefined, bg: 'linear-gradient(135deg,#FFD9A8,#FFB8C6)' });
+        await store.saveEntry(vis, kind, { title: first.slice(0, 80) || titles[kind].slice(2), note: rest.join('\n').trim() || (first.length > 80 ? first : ''), mood, ...(ref ? { media: ref } : {}), thumb: kind === 'photo' ? '📷' : kind === 'video' ? '🎬' : undefined, bg: 'linear-gradient(135deg,#FFD9A8,#FFB8C6)' });
       }
       wrap.remove(); toast('Encrypted on your device and saved 🔐');
     } catch (err) { toast(err.message); }
@@ -913,18 +1104,6 @@ function openSheet(kind) {
 }
 
 // Photos are made smaller on the device before they're encrypted, to save space and data.
-function shrinkPhoto(file, max) {
-  return new Promise((res, rej) => {
-    const img = new Image(), url = URL.createObjectURL(file);
-    img.onload = () => {
-      const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas');
-      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', 0.8));
-    };
-    img.onerror = () => rej(new Error('That photo could not be opened'));
-    img.src = url;
-  });
-}
 
 // ---------- sign-in ----------
 // Is this build connected to a backend? The shareable preview file (PREVIEW=1) isn't: it only has the tour.
@@ -1027,6 +1206,12 @@ const AUTH = {
         <label><input type="radio" name="kind" value="family" checked><span><b>👨‍👩‍👧 Family with kids</b><small>Parents and up to 2 kids, with kid-safe sign-in, chores and stars, and kid rules.</small></span></label>
       </div>
       <p class="muted small" style="margin:0">You can change this later in My Nest.</p>
+      <p class="kindq">Where should your photos and videos be saved?</p>
+      <div class="kinds">
+        <label><input type="radio" name="store" value="aura" checked><span><b>🔐 Aura cloud</b><small>Free, nothing to set up. 1 GB for your whole Nest; when it's full, the oldest make room (we ask first).</small></span></label>
+        <label><input type="radio" name="store" value="drive" ${drive.mediaAvailable() ? '' : 'disabled'}><span><b>🟢 My Google Drive</b><small>${drive.mediaAvailable() ? 'Uses your own Google storage. One "Allow" in Google\'s window; Aura Nest only sees the files it saves.' : 'Coming soon.'}</small></span></label>
+      </div>
+      <p class="muted small" style="margin:0">Everything is locked on the phone first, so either place only keeps scrambled files.</p>
       ${field('Name your Nest', `name="name" maxlength="40" required value="${esc(lastName(A.user) ? `The ${lastName(A.user)} Nest` : 'Our Nest')}"`)}
       ${errLine}<button class="btn primary block">🔐 Create our Nest</button>
     </form>
@@ -1162,9 +1347,16 @@ const FORMS = {
   async fStartNest(f) {
     const name = String(new FormData(f).get('name')).trim(), kind = new FormData(f).get('kind') === 'couple' ? 'couple' : 'family';
     if (!name) throw new Error('Give your Nest a name.');
+    // Google Drive: Google's window first (it must open straight from the tap), then the Nest, then the link.
+    const code = new FormData(f).get('store') === 'drive' ? await drive.nestCode() : null;
     const svc = await nestService();
     await svc.createNest({ name, kind, profile: { name: firstName(A.user), face: '🦊', c: '#D94F5C', on: true } });
-    await enterNest(svc);
+    let notice = '';
+    if (code) {
+      try { await svc.call('setMediaStore', { nestId: svc.nest.id, store: 'drive', code }); notice = `Welcome to ${name} 🔐 Photos and videos go to your Google Drive.`; }
+      catch (e) { notice = `Your Nest is ready. Google Drive didn't connect (${e.message}), so photos use the Aura cloud for now. You can connect it in My Nest.`; }
+    }
+    await enterNest(svc, notice);
   },
 };
 // Family tools' forms (see above).
@@ -1483,6 +1675,7 @@ function render() {
   if (state.tab === 'chat') { const m = document.querySelector('.msgs'); if (m) scrollTo(0, document.body.scrollHeight); }
   if (state.tab === 'play' && state.game === 'doodle') doodle.mount();
   if (state.tab === 'nest' && !state.extrasAt) loadExtras();
+  syncCalls();
 }
 document.addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
@@ -1530,6 +1723,8 @@ document.addEventListener('click', e => {
   if (d.sum) { state.jsum = d.sum; render(); return; }
   if (d.bk) { onBackup(d.bk, t); return; }
   if (d.recap) { onRecap(d.recap, t); return; }
+  if (d.media) { openViewer(d.media); return; }
+  if (d.mstore) { if (t.disabled || t.classList.contains('on')) return; setMediaStore(d.mstore, t); return; }
   if (d.kind) {
     t.disabled = true;
     store.service.setNestKind(d.kind).then(() => { refreshView(); toast(d.kind === 'couple' ? 'Now a "Just us two" Nest 💞' : 'Now a family Nest 👨‍👩‍👧'); })
@@ -1550,7 +1745,7 @@ document.addEventListener('click', e => {
     state.cal = +d.calnav === 0 ? { y: n.getFullYear(), m: n.getMonth() } : (({ y, m }) => ({ y: y + Math.floor((m + +d.calnav) / 12), m: ((m + +d.calnav) % 12 + 12) % 12 }))(c);
     render(); return;
   }
-  if (d.call) { if (!isTour()) { toast('Calls are coming soon 📞 Try them in the tour for now.'); return; } openCall(d.call); return; }
+  if (d.call) { if (isTour()) openCall(d.call); else startCall(d.call); return; }
   if (d.new) { openSheet(d.new); return; }
   if (d.react) { store.react(d.react, !ANNOUNCE.reacts[d.react].includes(state.me)); return; }
   if ('game' in d) { doodle.reset(); state.game = d.game || null; render(); scrollTo(0, 0); return; }

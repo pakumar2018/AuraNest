@@ -75,7 +75,7 @@ export async function createGen3Transport({ backend, apiBase = '', fetchImpl = g
       return (await listAll(() => backend.from('nests').select('*').order('created_at'))).map(fromNestRow);
     },
 
-    subscribe(model, nestId, cb) {
+    subscribe(model, nestId, cb, { every } = {}) {
       let last = null, timer = null, stopped = false;
       const hidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
       async function tick() {
@@ -88,7 +88,8 @@ export async function createGen3Transport({ backend, apiBase = '', fetchImpl = g
             for (const r of rows) { last = Math.max(last, r.seq); cb(fromRecordRow(r)); }
           }
         } catch (e) { console.warn('live updates paused', e); }
-        if (!stopped) timer = setTimeout(tick, hidden() ? pollMs * 5 : pollMs);
+        const ms = typeof every === 'function' ? every() : every ?? pollMs;
+        if (!stopped) timer = setTimeout(tick, hidden() ? Math.max(ms, pollMs) * 5 : ms);
       }
       tick();
       return () => { stopped = true; clearTimeout(timer); };

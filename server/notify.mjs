@@ -40,15 +40,20 @@ export async function removePush(db, caller, { endpoint } = {}) {
 export const MESSAGES = {
   checkin: { title: '✅ Home safe', body: 'Someone in your Nest just checked in. Tap to see who.', url: '/?go=home', tag: 'checkin' },
   askLocation: { title: '📍 Where are you?', body: 'A parent asked where you are. Tap to share.', url: '/?share=location', tag: 'ask-location' },
+  call: { title: '📞 Incoming call', body: 'Someone in your Nest is calling. Tap to answer.', url: '/?go=calls', tag: 'call' },
 };
 
-export async function notify(db, push, caller, { nestId, kind, kidId } = {}) {
+export async function notify(db, push, caller, { nestId, kind, kidId, to: callTo } = {}) {
   const msg = MESSAGES[kind] ?? fail('Unknown notification');
   if (typeof nestId !== 'string' || nestId.length > 64) fail('Nest not found');
   const nest = check(await db.from('nests').select('readers, parents').eq('id', nestId).maybeSingle());
   if (!nest?.readers.includes(caller)) fail('Nest not found');
   let to;
   if (kind === 'checkin') to = nest.readers.filter(id => id !== caller);
+  if (kind === 'call') {
+    if (!Array.isArray(callTo) || !callTo.length || callTo.length > 3 || !callTo.every(id => id !== caller && nest.readers.includes(id))) fail('Pick who to call');
+    to = callTo;
+  }
   if (kind === 'askLocation') {
     if (!nest.parents.includes(caller)) fail('Only parents can ask');
     if (!nest.readers.includes(kidId) || nest.parents.includes(kidId)) fail('Pick one of your kids');

@@ -86,7 +86,9 @@ async function world() {
   const invite = async (code, role, hoursLeft = 48) => db.rows('records').push({ id: 'inv-' + code, seq: 10, model: 'Invite', nest_id: 'n1', owner_id: 'mom', readers: ['mom'], vis: null,
     fields: { codeHash: await hashInviteCode(code), role, expiresAt: new Date(Date.now() + hoursLeft * 3600e3).toISOString() } });
   let kids = 0;
-  const created = [], resets = [], mfa = new Set(['mom', 'dad']);
+  const created = [], resets = [], removed = [], mfa = new Set(['mom', 'dad']);
+  const fakeGoogle = { connect: async code => { if (code !== 'good-code') throw new Error('Google sign-in failed (400)'); return { refresh: 'refresh-1', folder: 'folder-1' }; }, seal: t => `sealed:${t}`, open: t => t.slice(7),
+    uploadLink: async (refresh, folder, size, origin) => `https://upload.google.example/session?r=${refresh}&f=${folder}&s=${size}&o=${origin}`, finish: async (refresh, folder, id) => (id === 'in-folder-file' ? 1 : false), disconnect: async () => {} };
   const deps = {
     whoIs: async token => (token.startsWith('token-') ? token.slice(6) : null),
     db: async () => db,
@@ -97,8 +99,10 @@ async function world() {
       resetPassword: async (id, pw) => { resets.push([id, pw]); return `${id}@kids.aura-nest.invalid`; },
     },
     generate: async ({ instructions }) => (instructions.includes('word only') ? ' kite ' : 'Hello!'),
+    s3: async () => ({ uploadUrl: async (key, size) => `https://bucket.example/${key}?put&size=${size}`, downloadUrl: async key => `https://bucket.example/${key}?get`, remove: async key => removed.push(key) }),
+    google: fakeGoogle,
   };
-  return { db, invite, created, resets, mfa, ...(await api(deps)) };
+  return { db, invite, created, resets, removed, mfa, ...(await api(deps)) };
 }
 const readersOf = (db, id) => db.rows('records').find(r => r.id === id).readers;
 const pick = r => ({ id: r.id, created_at: r.created_at, seq: r.seq }); // fake-only columns
@@ -279,4 +283,75 @@ test('notifications: only real push services, short general messages, and only t
     await notify(w.db, gone, 'mom', { nestId: 'n1', kind: 'askLocation', kidId: 'kid1' });
     assert.ok(!w.db.rows('push_subscriptions').some(s => s.endpoint.endsWith('/kid')), 'a dead subscription is cleaned up');
   } finally { w.close(); }
+});
+
+test('media links: Nest members only, the right size, only their Nest\'s folder', async () => {
+  const w = await world();
+  try {
+    const up = await w.call('/api/mediaUploadUrl', { nestId: 'n1', size: 1234, kind: 'photo' }, 'token-mom');
+    assert.match(up.result.path, /^nests\/n1\/[0-9a-f-]{36}$/);
+    assert.match(up.result.url, /size=1234$/, 'the size is signed into the link');
+    assert.match((await w.call('/api/mediaUploadUrl', { nestId: 'n1', size: 1234, kind: 'photo' }, 'token-stranger')).error, /Nest not found/);
+    assert.match((await w.call('/api/mediaUploadUrl', { nestId: 'n1', size: 11 * 1024 * 1024, kind: 'photo' }, 'token-mom')).error, /too big/);
+    assert.match((await w.call('/api/mediaUploadUrl', { nestId: 'n1', size: 10, kind: 'exe' }, 'token-mom')).error, /Only photos and videos/);
+    assert.match((await w.call('/api/mediaDownloadUrl', { nestId: 'n1', path: up.result.path }, 'token-mom')).result.url, /\?get$/);
+    assert.match((await w.call('/api/mediaDownloadUrl', { nestId: 'n1', path: 'nests/n2/' + up.result.path.slice(9) }, 'token-mom')).error, /can’t be opened/);
+    assert.match((await w.call('/api/mediaDownloadUrl', { nestId: 'n1', path: '../secret' }, 'token-mom')).error, /can’t be opened/);
+  } finally { w.close(); }
+});
+
+test('photo storage: 1 GB per Nest with oldest-first removal, and the main account\'s Google Drive', async () => {
+  const w = await world();
+  const { QUOTA } = await import('../server/media.mjs');
+  try {
+    w.db.rows('nests')[0].readers = ['mom', 'dad']; w.db.rows('nests')[0].owner_id = 'mom';
+    const big = 9 * 1024 * 1024;
+    // Fill the Nest's 1 GB with old files.
+    for (let i = 0; i < Math.floor(QUOTA / big); i++) w.db.rows('media_objects').push({ path: `nests/n1/${String(i).padStart(8, '0')}-0000-4000-8000-000000000000`, nest_id: 'n1', owner_id: 'dad', size: big, created_at: new Date(2026, 0, 1 + i).toISOString() });
+    const full = (await w.call('/api/mediaUploadUrl', { nestId: 'n1', size: big, kind: 'photo' }, 'token-mom')).result;
+    assert.equal(full.full, true); assert.equal(full.removes, 1); assert.match(full.oldest, /^2026-01-01/);
+    const ok = (await w.call('/api/mediaUploadUrl', { nestId: 'n1', size: big, kind: 'photo', purge: true }, 'token-mom')).result;
+    assert.ok(ok.url && ok.used <= QUOTA);
+    assert.deepEqual(w.removed, ['nests/n1/00000000-0000-4000-8000-000000000000'], 'the oldest file is removed from the bucket');
+    assert.match((await w.call('/api/mediaDownloadUrl', { nestId: 'n1', path: 'nests/n1/00000000-0000-4000-8000-000000000000' }, 'token-dad')).error, /removed to make space/);
+    // Only the parent who made the Nest switches to their Google Drive.
+    assert.match((await w.call('/api/setMediaStore', { nestId: 'n1', store: 'drive', code: 'good-code' }, 'token-dad')).error, /parent who made the Nest/);
+    assert.match((await w.call('/api/setMediaStore', { nestId: 'n1', store: 'drive', code: 'bad' }, 'token-mom')).error, /Google sign-in failed/);
+    const set = (await w.call('/api/setMediaStore', { nestId: 'n1', store: 'drive', code: 'good-code' }, 'token-mom')).result;
+    assert.equal(set.store, 'drive');
+    assert.equal(w.db.rows('nest_storage')[0].drive_token, 'sealed:refresh-1', 'the Google token is kept sealed');
+    const up = (await w.call('/api/mediaUploadUrl', { nestId: 'n1', size: 5000, kind: 'video', origin: 'https://auranest.amplify.app' }, 'token-dad')).result;
+    assert.equal(up.store, 'drive'); assert.match(up.url, /r=refresh-1&f=folder-1&s=5000&o=https:\/\/auranest\.amplify\.app/);
+    assert.match((await w.call('/api/mediaFinish', { nestId: 'n1', fileId: 'some-other-file' }, 'token-dad')).error, /can’t be found/);
+    assert.equal((await w.call('/api/mediaFinish', { nestId: 'n1', fileId: 'in-folder-file' }, 'token-dad')).result.ok, true);
+    assert.equal((await w.call('/api/setMediaStore', { nestId: 'n1', store: 'aura' }, 'token-mom')).result.store, 'aura');
+    assert.equal(w.db.rows('nest_storage')[0].drive_token, null, 'switching back forgets the Google token');
+  } finally { w.close(); }
+});
+
+test('Google Drive helper: sealed tokens, drive.file only, one-time upload links in the folder', async () => {
+  const { googleDrive } = await import('../server/google.mjs');
+  const seen = [];
+  const fetchImpl = async (url, init = {}) => {
+    seen.push([init.method || 'GET', url.split('?')[0], init.headers]);
+    if (url.startsWith('https://oauth2.googleapis.com/token')) {
+      const p = new URLSearchParams(init.body);
+      if (p.get('grant_type') === 'authorization_code') return { ok: true, json: async () => ({ refresh_token: 'r1', access_token: 'a1', expires_in: 3600, scope: p.get('code') === 'narrow' ? 'email' : 'https://www.googleapis.com/auth/drive.file' }) };
+      return { ok: true, json: async () => ({ access_token: 'a2', expires_in: 3600 }) };
+    }
+    if (url.includes('/drive/v3/files?fields=id')) return { ok: true, json: async () => ({ id: 'folder-9' }) };
+    if (url.includes('uploadType=resumable')) return { ok: true, headers: { get: h => (h === 'location' ? 'https://upload.example/session-1' : null) } };
+    throw new Error('unexpected ' + url);
+  };
+  const g = googleDrive({ clientId: 'cid', clientSecret: 'shh', secret: Buffer.alloc(32, 7).toString('base64'), fetchImpl });
+  const sealed = g.seal('refresh-token-value');
+  assert.ok(!sealed.includes('refresh-token-value'));
+  assert.equal(g.open(sealed), 'refresh-token-value');
+  await assert.rejects(g.connect('narrow'), /allow Aura Nest/);
+  assert.deepEqual(await g.connect('ok'), { refresh: 'r1', folder: 'folder-9' });
+  const url = await g.uploadLink('r1', 'folder-9', 1234, 'https://auranest.amplify.app');
+  assert.equal(url, 'https://upload.example/session-1');
+  const h = seen.at(-1)[2];
+  assert.equal(h['X-Upload-Content-Length'], '1234'); assert.equal(h.Origin, 'https://auranest.amplify.app'); assert.equal(h.Authorization, 'Bearer a1');
+  assert.throws(() => googleDrive({ clientId: 'c', clientSecret: 's', secret: 'short' }), /32 random bytes/);
 });

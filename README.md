@@ -13,7 +13,9 @@ Two kinds of Nest: **💞 Just us two** (a couple; all kid features hidden) or *
 | | |
 |---|---|
 | 🏡 **Home** | Seasonal scene, who's in the Nest, pinned announcements, what's coming up, **✅ Home safe** one-tap check-ins, and the weekly family recap |
-| 💬 **Chat** | Family chat (kids too), Parents-only chat, and an opt-in ✨ AI Friend (Amazon Bedrock) |
+| 💬 **Chat** | Family chat (kids too), Parents-only chat, photos and videos, and an opt-in ✨ AI Friend (Amazon Bedrock) |
+| 📞 **Calls** | Voice, video and family calls (up to 4), phone to phone with WebRTC: sound and video never pass through AWS, and the call set-up is end-to-end encrypted |
+| 🖼️ **Photos & videos** | Shrunk and locked on the phone, then stored where the parent who made the Nest chose: the Aura cloud (Amazon S3, 1 GB per Nest; when full, the oldest make room after asking) or their own Google Drive |
 | 📒 **Journal** | Entries with moods, shared with the Family, Parents only or just you. **Family recap**: AI writes a weekly recap only when *everyone* says yes, from the entries each person picks |
 | 📅 **Board** | Calendar and reminders · 🛒 **Shopping list** anyone can add to, plus AI meal plans for parents · ⭐ **Chores & stars** for kids · 💌 **Time capsule letters** sealed until a date |
 | 📍 **Kids' location** | Off until a parent turns it on for a kid. Encrypted for parents only, latest place only, and the kid always sees it's on. A parent can ask **"Where are you?"**: the kid's phone answers by itself while Aura Nest is open, or with one tap on the notification |
@@ -31,7 +33,7 @@ Kids sign in with a username and a passphrase (at least 3 words) on a device a p
 
 **Characters.** The 12 anime-style character portraits (public/characters) were made for Aura Nest by the project's author with Google Gemini, as original characters (not based on any existing anime, film or game character). The painted seasonal Home scenes, the welcome dawn sky and the sign-in room (public/scenes) were made the same way. Members can also pick one of 16 animal avatars or use their own photo, which is encrypted.
 
-**Honest limits.** Aura Nest is a web app, so phones only let it read location while it's open (no background tracking). Calls and photo/video uploads are shown in the tour and are next on the list.
+**Honest limits.** Aura Nest is a web app, so phones only let it read location while it's open (no background tracking). Calls connect directly (no relay server yet), so on a few strict mobile networks a call may not connect; the app says so.
 
 ## Privacy and security
 
@@ -89,12 +91,17 @@ aws amplifygen3 local run               # local database + sign-in + the app at 
 ## Deploy
 
 ```bash
+# AI (Amazon Bedrock, Nova Lite)
 aws amplifygen3 integration connect bedrock --name aura_ai --app auranest --env preview \
   --arn arn:aws:bedrock:us-east-1:<ACCOUNT_ID>:inference-profile/us.amazon.nova-lite-v1:0
+# Photos and videos in the Aura cloud: a private S3 bucket (see docs below for its CORS rule)
+aws amplifygen3 integration connect s3 --name aura_media --id <bucket-name> --app auranest --env preview
 # Notifications (optional): a VAPID key pair. The public key is public; the private key is a secret.
 npx web-push generate-vapid-keys
 aws amplifygen3 var set VAPID_PUBLIC_KEY <public key> --app auranest -e preview
-printf %s "<private key>" | aws amplifygen3 var set VAPID_PRIVATE_KEY --secret --app auranest -e preview
+aws amplifygen3 var set VAPID_PRIVATE_KEY --secret --app auranest -e preview
+# Google Drive for backups and photos (optional): GOOGLE_CLIENT_ID and GOOGLE_API_KEY (public),
+# GOOGLE_CLIENT_SECRET and DRIVE_TOKEN_SECRET (secrets, 32 random bytes base64 for the latter)
 aws amplifygen3 deploy --app auranest --env preview   # production only after checking preview
 ```
 
@@ -108,12 +115,11 @@ aws amplifygen3 deploy --app auranest --env preview   # production only after ch
 
 ## Status
 
-- ✅ Gen 3 backend: Postgres with row level security on every table (72 checks against real Postgres), sign-in with email verification, two-step sign-in for parents, device approval
-- ✅ End-to-end encryption for everything: chat, journal, board, lists, check-ins, letters, locations, backups
+- ✅ Gen 3 backend: Postgres with row level security on every table (74 checks against real Postgres), sign-in with email verification, two-step sign-in for parents, device approval
+- ✅ End-to-end encryption for everything: chat, journal, board, lists, check-ins, letters, locations, photos, videos, backups, call set-up
 - ✅ Kids' sign-in on paired devices, kid rules enforced by the database
 - ✅ AI (Bedrock, Nova Lite): AI Friend, consent-based family recap, meal plans, Doodle & Guess words, with daily limits
 - ✅ Shopping & meals, Home safe, chores & stars, time capsules, kids' location with "Where are you?"
-- ✅ Backups to Google Drive or this device, locked with a passphrase
-- ✅ Installable app, notifications (Web Push), offline page
-- ✅ Couple Nests ("Just us two") and the anime look
-- ⏳ Next: encrypted calls, photo and video upload (S3 integration)
+- ✅ Photos and videos (S3 or the main account's Google Drive), voice/video/family calls (WebRTC)
+- ✅ Installable app, notifications (Web Push), couple and family Nests, anime look
+- Tests: 73 unit and API tests, plus a real-browser WebRTC check

@@ -132,6 +132,10 @@ await refused('a kid cannot ask where someone is', () => ins('kid', 'LocationAsk
 await refused('an ask names the kid', () => ins('mom', 'LocationAsk', 'family', ALL));
 await ok('a parent asks where the kid is', () => ins('dad', 'LocationAsk', 'family', ALL, { kidId: 'kid' }));
 
+// ---------- photos and videos ----------
+await refused('members cannot read where photos are kept or the Google token', () => as('mom', `select * from public.nest_storage`));
+await refused('members cannot read the list of stored files', () => as('mom', `select * from public.media_objects`));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 await db.end(); await server.stop();
 process.exit(fail ? 1 : 0);

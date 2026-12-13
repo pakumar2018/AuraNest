@@ -8,10 +8,10 @@ import { KID_USERNAME } from './rules.js';
 const SHARED_MODELS = ['Message', 'Entry', 'Event', 'Announcement', 'Reaction', 'GameMove', 'Member', 'Recap', 'RecapConsent',
   'ListItem', 'ListDone', 'MealPlan', 'CheckIn', 'Capsule', 'Chore', 'ChoreDone', 'KidRule', 'Location', 'LocationAsk'];
 
-export function createMemoryCloud() {
+export function createMemoryCloud({ mediaQuota = 1024 ** 3 } = {}) {
   const tables = {}, subs = [], kids = new Map(); // kids: username -> { kidId, parentId, nestId }
   // Time capsule keys stay with the "server" until the opening day. offsetDays lets tests and the tour move the clock.
-  const capsuleKeys = new Map(), notified = [];
+  const capsuleKeys = new Map(), notified = [], media = new Map(); // media: the tour's pretend S3 bucket
   let offsetDays = 0;
   const today = (tz = 0) => new Date(Date.now() + offsetDays * 864e5 + tz * 60000).toISOString().slice(0, 10);
   const t = m => (tables[m] ||= new Map());
@@ -107,6 +107,38 @@ export function createMemoryCloud() {
           return { nestId: n.id, kidId: args.kidId, username: entry[0], login: { email: `${args.kidId}@kids.aura-nest.invalid`, password: `local-only-reset-${++users}` } };
         }
         if (name === 'savePush' || name === 'removePush') return { on: name === 'savePush' };
+        if (name.startsWith('media') && !['mediaPut', 'mediaGet'].includes(name) && !getNest(args.nestId).readers.includes(who)) throw new Error('Nest not found');
+        if (name === 'mediaSettings' || name === 'setMediaStore') { // like server/media.mjs (no Google Drive in the tour)
+          const n = getNest(args.nestId);
+          if (name === 'setMediaStore') {
+            if (n.owner !== who) throw new Error('Only the parent who made the Nest can change where photos are saved');
+            if (args.store !== 'aura') throw new Error('Google Drive isn’t set up for this app yet.');
+          }
+          const used = [...media.values()].filter(m => m.nestId === n.id).reduce((t, m) => t + m.size, 0);
+          return { store: 'aura', used, quota: mediaQuota, canChange: n.owner === who, driveAvailable: false, auraAvailable: true };
+        }
+        if (name === 'mediaUploadUrl') {
+          const max = { photo: 10 * 1024 * 1024 + 64, video: 60 * 1024 * 1024 + 64 }[args.kind];
+          if (!max || !(args.size > 0 && args.size <= max)) throw new Error('That file is too big');
+          const mine = [...media.entries()].filter(([, m]) => m.nestId === args.nestId).sort((a, b) => a[1].at - b[1].at);
+          let used = mine.reduce((t, [, m]) => t + m.size, 0);
+          if (used + args.size > mediaQuota) {
+            let free = mediaQuota - used; const drop = [];
+            for (const e of mine) { if (free >= args.size) break; drop.push(e); free += e[1].size; }
+            if (!args.purge) return { full: true, used, quota: mediaQuota, removes: drop.length, oldest: drop[0] ? new Date(drop[0][1].at).toISOString() : null };
+            for (const [p, m] of drop) { media.delete(p); used -= m.size; }
+          }
+          const path = `nests/${args.nestId}/${globalThis.crypto.randomUUID()}`;
+          media.set(path, { nestId: args.nestId, size: args.size, at: Date.now() + media.size, data: null });
+          return { store: 'aura', path, url: `memory:${path}`, used: used + args.size, quota: mediaQuota };
+        }
+        if (name === 'mediaDownloadUrl') {
+          if (!String(args.path).startsWith(`nests/${args.nestId}/`)) throw new Error('This photo or video can’t be opened.');
+          if (!media.has(args.path)) throw new Error('This photo or video was removed to make space in your Aura cloud.');
+          return { url: `memory:${args.path}` };
+        }
+        if (name === 'mediaPut') { const m = media.get(args.path); if (!m || m.data) throw new Error('Not allowed'); m.data = args.data; return {}; }
+        if (name === 'mediaGet') { const m = media.get(args.path); if (!m?.data) throw new Error('Not found'); return { data: m.data }; }
         if (name === 'notify') { // what the server would send (server/notify.mjs); tests read cloud.notified
           const n = getNest(args.nestId);
           if (!n.readers.includes(who)) throw new Error('Nest not found');
@@ -114,7 +146,7 @@ export function createMemoryCloud() {
             if (!n.parents.includes(who)) throw new Error('Only parents can ask');
             if (![...t('KidRule').values()].some(r => r.nestId === n.id && r.kidId === args.kidId && r.rule === 'location')) throw new Error('Turn on location for this kid in Kid rules first');
           }
-          const to = args.kind === 'askLocation' ? [args.kidId] : n.readers.filter(id => id !== who);
+          const to = args.kind === 'askLocation' ? [args.kidId] : args.kind === 'call' ? args.to : n.readers.filter(id => id !== who);
           notified.push({ kind: args.kind, from: who, to }); return { sent: to.length };
         }
         if (name === 'sealCapsule') {
@@ -148,7 +180,7 @@ export function createMemoryCloud() {
       },
     };
   }
-  return { server, tables, notified, moveClock: days => { offsetDays = days; } };
+  return { server, tables, notified, media, moveClock: days => { offsetDays = days; } };
 }
 
 export const memoryKeystore = () => { const m = new Map(); return { get: async k => m.get(k), set: async (k, v) => { m.set(k, v); }, delete: async k => { m.delete(k); } }; };

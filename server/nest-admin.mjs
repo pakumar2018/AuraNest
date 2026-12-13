@@ -6,7 +6,7 @@ import { hashInviteCode } from '../src/services/nest-service.js';
 import { KID_USERNAME } from '../src/services/rules.js';
 
 export const MAX_MEMBERS = 4;
-export const LIMITS = { ai: Number(process.env.AI_DAILY_LIMIT ?? 40), invite: 20, push: 60 };
+export const LIMITS = { ai: Number(process.env.AI_DAILY_LIMIT ?? 40), invite: 20, push: 60, media: 200 };
 const SHARED_MODELS = ['Member', 'Message', 'Entry', 'Event', 'Announcement', 'Reaction', 'GameMove', 'Recap', 'RecapConsent',
   'ListItem', 'ListDone', 'MealPlan', 'CheckIn', 'Capsule', 'Chore', 'ChoreDone', 'KidRule', 'Location'];
 const PAGE = 1000;

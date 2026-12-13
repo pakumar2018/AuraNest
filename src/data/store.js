@@ -12,12 +12,13 @@ export const RECAP = { info: null, choices: [] };
 const PALETTE = ['#D94F5C', '#6FA8DC', '#8C6BB1', '#E0A03A'];
 const REACTS = ['👍', '❤️', '😂'];
 let services = {}, svc = null, unsubs = [], onChange = () => {};
+let signals = null; // calls.js on this device: { handle(signal), fast() }
 
 const clear = a => { a.splice(0, a.length); return a; };
 const time = iso => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const dayLabel = iso => { const d = new Date(iso), t = new Date(); return d.toDateString() === t.toDateString() ? 'Today' : d.toLocaleDateString([], { weekday: 'short' }); };
 
-function toMessage(x) { return { id: x.id, from: x.author, vis: x.vis, t: x.data.t || time(x.createdAt), text: x.data.text, photo: x.data.photo }; }
+function toMessage(x) { return { id: x.id, from: x.author, vis: x.vis, t: x.data.t || time(x.createdAt), text: x.data.text, photo: x.data.photo, media: x.data.media }; }
 function toEntry(x) { return { id: x.id, by: x.author, vis: x.vis, when: x.data.when || dayLabel(x.createdAt), kind: x.rec?.kind || x.data.kind || 'text', ...x.data }; }
 function toEvent(x) {
   const d = new Date(x.data.at);
@@ -50,6 +51,13 @@ function live() {
   unsubs.forEach(u => u()); unsubs = [];
   // Family tools that change from other phones: re-read them (main.js), and answer a location request at once.
   for (const m of ['LocationAsk', 'CheckIn', 'ListItem', 'ListDone', 'ChoreDone', 'Location']) unsubs.push(svc.subscribe(m, () => onChange('tools')));
+  // Call signals: looked for every 3 s, every 0.7 s while a call is ringing or being set up. A ring from the last
+  // minute is picked up too (for example after tapping the call notification).
+  if (signals) {
+    const handle = x => signals?.handle(x).catch(e => console.warn('call signal', e));
+    unsubs.push(svc.subscribe('Signal', handle, { every: () => (signals?.fast() ? 700 : 3000) }));
+    svc.list('Signal').then(list => list.filter(x => Date.now() - new Date(x.createdAt) < 60_000).sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt)).forEach(handle)).catch(() => {});
+  }
   unsubs.push(svc.subscribe('Message', x => { if (!MESSAGES.some(m => m.id === x.id)) { MESSAGES.push(toMessage(x)); onChange('chat'); } }));
   unsubs.push(svc.subscribe('Entry', x => { if (!ENTRIES.some(e => e.id === x.id)) { ENTRIES.unshift(toEntry(x)); onChange('journal'); } }));
   unsubs.push(svc.subscribe('Event', x => { if (!EVENTS.some(e => e.id === x.id)) { EVENTS.push(toEvent(x)); EVENTS.sort((a, b) => a.at - b.at); onChange('board'); } }));
@@ -180,12 +188,14 @@ export const store = {
     await svc.setProfile({ ...(mine.profile || {}), ...patch });
     await reload(); onChange('profile');
   },
-  sendMessage: (vis, text) => svc.send('Message', { vis, channel: vis, data: { text } }),
+  sendMessage: (vis, text, media) => svc.send('Message', { vis, channel: vis, data: media ? { text, media } : { text } }),
   saveEntry: (vis, kind, data) => svc.send('Entry', { vis, kind, data: { kind, ...data } }),
   saveEvent: (vis, data) => svc.send('Event', { vis, data }),
   announce: text => svc.send('Announcement', { vis: 'family', data: { text } }),
   // Family recaps (src/services/recap.js); each one re-reads the recap afterwards.
   refreshRecap: loadRecap,
+  // main.js hands over its call engine for this device (none in the tour).
+  useSignals(s) { signals = s; if (svc) live(); },
   async recap(action, entryIds = []) {
     const c = RECAP.info;
     if (action === 'start') await recaps.start(svc);
