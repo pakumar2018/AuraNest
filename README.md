@@ -29,7 +29,7 @@ Two kinds of Nest: **💞 Just us two** (a couple; all kid features hidden) or *
 
 Kids sign in with a username and a passphrase (at least 3 words) on a device a parent paired, and nowhere else. They need no email, can't invite anyone, and can't be found by anyone.
 
-**Characters.** The 12 anime-style character portraits (public/characters) were made for Aura Nest by the project's author with Google Gemini, as original characters (not based on any existing anime, film or game character). Members can also pick one of 16 animal avatars or use their own photo, which is encrypted.
+**Characters.** The 12 anime-style character portraits (public/characters) were made for Aura Nest by the project's author with Google Gemini, as original characters (not based on any existing anime, film or game character). The painted seasonal Home scenes and the welcome-screen room (public/scenes) were made the same way. Members can also pick one of 16 animal avatars or use their own photo, which is encrypted.
 
 **Honest limits.** Aura Nest is a web app, so phones only let it read location while it's open (no background tracking). Calls and photo/video uploads are shown in the tour and are next on the list.
 

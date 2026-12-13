@@ -225,7 +225,9 @@ function home() {
   const me = who(state.me);
   const today = upcoming().slice(0, 3);
   const r = ANNOUNCE.reacts;
-  return `<div class="scene">${scene()}${snow(22)}<div class="txt"><p>${todayText()} · ${SEASON_ICON[season()]}</p><h2>${greeting()}, ${esc(me.name)} ${me.photo ? '' : animal(me.face)}</h2></div></div>
+  // Anime look: a painted scene for the season (public/scenes, made for Aura Nest by the author with Google Gemini).
+  const painted = look === 'anime';
+  return `<div class="scene${painted ? ' painted' : ''}">${painted ? `<img class="bg" src="/scenes/${season()}.webp" alt="" width="960" height="540" decoding="async">${season() === 'winter' ? snow(14) : ''}` : scene() + snow(22)}<div class="txt"><p>${todayText()} · ${SEASON_ICON[season()]}</p><h2>${greeting()}, ${esc(me.name)} ${me.photo ? '' : animal(me.face)}</h2></div></div>
   <div class="family-row">${FAMILY.map(m => `<div class="m">${av(m, '', true)}<span>${m.id === state.me ? 'You' : m.name}</span></div>`).join('')}</div>
   <div class="pad stack" style="margin-top:12px">
     <div class="tiles">
