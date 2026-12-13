@@ -112,8 +112,12 @@ body.anime .scene.painted .txt { color: #3A2D5C; }
 body.anime .scene.painted .txt h2 { color: #3A2D5C; text-shadow: 0 1px 0 #fff, 0 0 12px rgba(255, 255, 255, .9); }
 body.anime .scene.painted .txt p { opacity: 1; color: #5C4F86; text-shadow: 0 0 8px rgba(255, 255, 255, .9); }
 
-/* welcome and sign-in: the painted craft room, softly veiled so the text stays easy to read */
+/* welcome: the painted dawn sky with the little cottage; sign-in and sign-up: the painted craft room, softly veiled */
 body.anime .welcome { background:
+  linear-gradient(180deg, rgba(255, 255, 255, .25) 0%, rgba(255, 255, 255, .1) 50%, rgba(255, 255, 255, 0) 100%),
+  url('/scenes/dawn.webp') 62% bottom / cover no-repeat, #E9DEFA; }
+body.anime .welcome.auth { background:
   linear-gradient(180deg, rgba(255, 251, 246, .42) 0%, rgba(255, 248, 244, .66) 38%, rgba(255, 246, 250, .84) 100%),
   url('/scenes/room.webp') 30% center / cover no-repeat, #F6EFE6; }
 body.anime .welcome .snow { display: none; }
+body.anime .welcome:not(.auth) { padding-bottom: 140px; } /* room for the little cottage under the buttons */

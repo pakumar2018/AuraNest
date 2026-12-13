@@ -56,7 +56,7 @@ function notifyCard() {
     : on ? '<p class="muted small" style="margin:6px 0 4px">On for this device ✓</p><button class="btn block" data-push="off">Turn off on this device</button>'
     : '<button class="btn primary block" data-push="on" style="margin-top:8px">🔔 Turn on notifications</button>';
   return `<div class="card"><h3 style="font-size:17px">🔔 Notifications</h3>
-    <p class="muted small" style="margin:4px 0 0">"Someone got home safe ✅"${isCouple() ? '' : ' and "A parent asked where you are 📍"'}, even when Aura Nest is closed. They never show names or messages: those stay encrypted in the app.</p>${body}</div>`;
+    <p class="muted small" style="margin:4px 0 0">"Someone got home safe ✅"${adultsOnly() ? '' : ' and "A parent asked where you are 📍"'}, even when Aura Nest is closed. They never show names or messages: those stay encrypted in the app.</p>${body}</div>`;
 }
 async function onPush(action, el) {
   const svc = store.service; el.disabled = true;
@@ -109,7 +109,11 @@ const av = (m, cls = '', dot = false) => `<span class="av ${cls}${m.photo ? ' pi
 const VIS = { family: ['fam', '👨‍👩‍👧 Family'], parents: ['par', '👪 Parents only'], me: ['me', '🔒 Just me'] };
 // "Just us two" Nests (no kids) say "Us both" where a family Nest says "Family".
 const isCouple = () => store.service?.nest?.kind === 'couple';
-function kindLabels() { VIS.family[1] = isCouple() ? '💞 Us both' : '👨‍👩‍👧 Family'; }
+// Grown-ups only: a "Just us two" Nest, or a family Nest whose kids haven't joined yet. Then the kid parts
+// (Parents chat, Chores, Kid rules, kids' location) stay out of the way; "Add a kid" stays in a family Nest.
+const hasKids = () => FAMILY.some(m => m.role !== 'parent');
+const adultsOnly = () => isCouple() || !hasKids();
+function kindLabels() { VIS.family[1] = adultsOnly() ? '💞 Us both' : '👨‍👩‍👧 Family'; }
 const visChip = v => `<span class="chip ${VIS[v][0]}">${VIS[v][1]}</span>`;
 // What may this person see? Kids see Family items only (plus their own). "Just me" is the author's alone.
 const canSee = item => {
@@ -251,8 +255,8 @@ function home() {
 }
 
 function chat() {
-  const tabs = isKid() ? [['family', '👨‍👩‍👧 Family']] : isCouple() ? [['family', '💞 Us'], ['ai', '✨ AI Friend']] : [['family', '👨‍👩‍👧 Family'], ['parents', '👪 Parents'], ['ai', '✨ AI Friend']];
-  if (isCouple() && state.chat === 'parents') state.chat = 'family';
+  const tabs = isKid() ? [['family', '👨‍👩‍👧 Family']] : adultsOnly() ? [['family', '💞 Us'], ['ai', '✨ AI Friend']] : [['family', '👨‍👩‍👧 Family'], ['parents', '👪 Parents'], ['ai', '✨ AI Friend']];
+  if (adultsOnly() && state.chat === 'parents') state.chat = 'family';
   if (isKid() && state.chat !== 'family') state.chat = 'family';
   let body;
   if (state.chat === 'ai' && isTour()) {
@@ -270,7 +274,7 @@ function chat() {
         : bubble({ ...m, t: '' })).join('')}</div>`;
   } else {
     const list = MESSAGES.filter(m => m.vis === state.chat && canSee(m));
-    body = `<div class="lockbar">🔐 End-to-end encrypted. Only ${state.chat === 'parents' ? esc(parentNames()) : isCouple() ? 'the two of you' : 'your family'} can read these.</div>
+    body = `<div class="lockbar">🔐 End-to-end encrypted. Only ${state.chat === 'parents' ? esc(parentNames()) : adultsOnly() ? 'the two of you' : 'your family'} can read these.</div>
       <div class="msgs">${list.map(bubble).join('')}</div>`;
   }
   return `<div class="pad" style="padding-top:6px"><div class="seg">${tabs.map(([k, l]) => `<button data-chat="${k}" class="${state.chat === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
@@ -432,8 +436,8 @@ function homeTools() {
 }
 
 function boardTabs() {
-  const tabs = [['cal', '📅 Calendar'], ['shop', '🛒 Shopping'], ...(isCouple() ? [] : [['chores', '⭐ Chores']]), ['caps', '💌 Letters']];
-  if (isCouple() && state.boardTab === 'chores') state.boardTab = 'cal';
+  const tabs = [['cal', '📅 Calendar'], ['shop', '🛒 Shopping'], ...(adultsOnly() ? [] : [['chores', '⭐ Chores']]), ['caps', '💌 Letters']];
+  if (adultsOnly() && state.boardTab === 'chores') state.boardTab = 'cal';
   return `<div class="pad" style="padding-top:6px"><div class="seg segs">${tabs.map(([k, l]) => `<button data-board="${k}" class="${state.boardTab === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>`;
 }
 
@@ -593,7 +597,7 @@ function entryCard(e) {
 
 function board() {
   state.boardTab ??= 'cal';
-  if (isCouple() && state.boardTab === 'chores') state.boardTab = 'cal';
+  if (adultsOnly() && state.boardTab === 'chores') state.boardTab = 'cal';
   if (state.boardTab !== 'cal') return boardTabs() + { shop: shopping, chores: choresView, caps: capsulesView }[state.boardTab]();
   return boardTabs() + calendarView();
 }
@@ -765,7 +769,7 @@ function nest() {
     ${profileCard()}
     <div class="card" style="text-align:center">${LOGO.replace('class="logo"', 'style="width:72px;height:72px"')}<h2>${NEST_NAME()}</h2><p class="muted small" style="margin:4px 0 0">${isCouple() ? '💞 Just us two' : '👨‍👩‍👧 Family'} · ${FAMILY.length} of ${maxMembers()} members</p></div>
     <div class="card"><h3 style="font-size:17px;margin-bottom:4px">Members</h3>
-      ${FAMILY.map(m => `<div class="mem">${av(m)}<span class="nm">${m.name}${m.age ? ` <span class="muted small">(${m.age})</span>` : ''}</span><span class="chip ${m.role === 'parent' ? 'par' : 'fam'}">${m.role === 'parent' ? (isCouple() ? 'Partner' : 'Parent') : 'Kid'}</span></div>`).join('')}
+      ${FAMILY.map(m => `<div class="mem">${av(m)}<span class="nm">${m.name}${m.age ? ` <span class="muted small">(${m.age})</span>` : ''}</span><span class="chip ${m.role === 'parent' ? 'par' : 'fam'}">${m.role === 'parent' ? (adultsOnly() ? 'Partner' : 'Parent') : 'Kid'}</span></div>`).join('')}
       ${isKid() ? '' : familyButtons()}
     </div>
     ${isKid() ? '' : nestKindCard()}
@@ -776,7 +780,7 @@ function nest() {
     ${isKid() ? '' : storageCard()}
     <div class="card"><h3 style="font-size:17px;margin-bottom:4px">Season look</h3><p class="muted small" style="margin:0 0 10px">Auto changes with the calendar. Everyone picks their own.</p>${seasonPicker()}</div>
     ${safetyCard()}
-    ${isKid() || isCouple() ? '' : `<div class="card"><h3 style="font-size:17px">Kid rules</h3>
+    ${isKid() || adultsOnly() ? '' : `<div class="card"><h3 style="font-size:17px">Kid rules</h3>
       <div class="mem"><span class="nm" style="font-size:15px">Kids see Family posts only</span><span class="chip fam">🔒 Built in</span></div>
       <div class="mem"><span class="nm" style="font-size:15px">Kids' journals visible to parents</span><span class="chip fam">🔒 Built in</span></div>
       <div class="mem"><span class="nm" style="font-size:15px">AI Friend for kids</span><span class="chip me">Off · coming with AI</span></div>
@@ -857,8 +861,8 @@ function dragPip(pip, onTap) {
 // ---------- new entry / event sheet ----------
 function openSheet(kind) {
   const titles = { text: '✏️ Write', photo: '📷 Photo moment', voice: '🎙️ Voice note', video: '🎬 Short video', event: '📅 Event or reminder', announce: '📣 Announcement' };
-  const opts = isKid() ? ['family', 'parents'] : isCouple() ? ['family', 'me'] : ['family', 'parents', 'me'];
-  const desc = { family: isCouple() ? 'Both of you' : 'Everyone in the Nest, kids too', parents: 'Only ' + parentNames(), me: 'Only you. Not even family.' };
+  const opts = isKid() ? ['family', 'parents'] : adultsOnly() ? ['family', 'me'] : ['family', 'parents', 'me'];
+  const desc = { family: adultsOnly() ? 'Both of you' : 'Everyone in the Nest, kids too', parents: 'Only ' + parentNames(), me: 'Only you. Not even family.' };
   const wrap = document.createElement('div'); wrap.className = 'sheet-wrap';
   const media = kind === 'photo' ? '<label class="card" id="shPick" style="height:170px;display:grid;place-items:center;font-size:44px;background:linear-gradient(135deg,#FFD9A8,#FFB8C6);cursor:pointer;overflow:hidden;padding:0">📷<span class="small" style="font-weight:700">Tap to take or pick a photo</span><input id="shPhoto" type="file" accept="image/*" hidden></label>'
     : kind === 'video' ? '<div class="card" style="height:150px;display:grid;place-items:center;font-size:44px;background:linear-gradient(135deg,#C9F2D0,#9BE3F2)">🎬<span class="small" style="font-weight:700">Record up to 60 seconds</span></div>'
@@ -1468,10 +1472,10 @@ function render() {
     <header class="top"><div class="brand">${LOGO}<div style="min-width:0"><h1>${TITLES[state.tab]}</h1><span class="e2e">🔐 Private · end-to-end encrypted</span></div></div>
       <button class="me-btn" id="meBtn">${av(me, 'sm')}${me.name} ▾</button></header>
     <div id="menu" class="menu hidden">${store.personas().length > 1 ? `<div class="hd">Try it as</div>
-      ${FAMILY.map(m => `<button data-me="${m.id}" class="${m.id === state.me ? 'on' : ''}">${av(m, 'sm')}<span>${m.name}<small>${m.role === 'parent' ? (isCouple() ? 'Partner' : 'Parent') : 'Kid · ' + m.age}</small></span></button>`).join('')}` : ''}
+      ${FAMILY.map(m => `<button data-me="${m.id}" class="${m.id === state.me ? 'on' : ''}">${av(m, 'sm')}<span>${m.name}<small>${m.role === 'parent' ? (adultsOnly() ? 'Partner' : 'Parent') : 'Kid · ' + m.age}</small></span></button>`).join('')}` : ''}
       <div class="hd" style="margin-top:6px">Look</div><div class="seg looks" style="margin:0 4px 6px"><button data-look="anime" class="${look === 'anime' ? 'on' : ''}">✨ Anime</button><button data-look="classic" class="${look === 'classic' ? 'on' : ''}">📒 Classic</button></div>
       <div class="hd" style="margin-top:6px">Season</div><div style="padding:0 4px 4px">${seasonPicker()}</div><div class="hd" style="margin-top:6px">Nest</div><button data-tab="nest">🪺 My Nest & privacy</button></div>
-    ${state.trial ? `<div class="trialbar"><span>👀 <b>Trial</b> · made-up ${isCouple() ? 'couple' : 'family'}</span><button data-go="switch">Switch person</button><button data-go="welcome">Exit</button></div>` : ''}
+    ${state.trial ? `<div class="trialbar"><span title="Made-up ${isCouple() ? 'couple' : 'family'}. Nothing is saved or sent.">👀 <b>Trial</b></span><button data-go="switch">Switch person</button><button data-go="trial" ${isCouple() ? '' : 'data-couple="1"'}>${isCouple() ? '👨‍👩‍👧 With kids' : '💞 No kids'}</button><button data-go="welcome">Exit</button></div>` : ''}
     <main>${view}</main>
     <nav class="nav">${TABS.map(([k, i, l]) => `<button data-tab="${k}" class="${state.tab === k ? 'on' : ''}"><span class="ic">${i}</span>${l}</button>`).join('')}</nav>
   </div>`;
