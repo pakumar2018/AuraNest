@@ -2,7 +2,7 @@
 // set up two-step sign-in before they continue (services/auth.js, Amplify Gen 3). Their Nest then opens through
 // the encrypted Nest service on the Gen 3 backend (services/gen3-transport.js).
 // "Take a tour" runs the same screens on a made-up family in the browser: no sign-in, nothing saved.
-import { FACES, animal, animalName } from './avatars.js';
+import { FACES, CHARACTER_KEYS, animal, animalName } from './avatars.js';
 import QRCode from 'qrcode';
 import { createDoodle } from './doodle.js';
 import { store, FAMILY, MESSAGES, ENTRIES, EVENTS, ANNOUNCE, RECAP } from './data/store.js';
@@ -658,8 +658,10 @@ function profileCard() {
     <div class="prof-top">${av(me, 'lg')}
       <div style="flex:1;min-width:0"><input id="profName" value="${esc(me.name)}" maxlength="24" aria-label="Your name">
         <div class="prof-btns"><label class="tb">📷 ${me.photo ? 'Change photo' : 'Use my photo'}<input id="profPhoto" type="file" accept="image/*" hidden></label>
-        ${me.photo ? '<button class="tb" data-prof="nophoto">Use an animal</button>' : ''}</div></div></div>
-    <p class="muted small" style="margin:12px 0 6px">${me.photo ? 'Or pick an animal instead' : 'Pick your animal'}</p>
+        ${me.photo ? '<button class="tb" data-prof="nophoto">Use a character</button>' : ''}</div></div></div>
+    <p class="muted small" style="margin:12px 0 6px">${me.photo ? 'Or pick a character instead' : 'Pick your character'}</p>
+    <div class="chars">${CHARACTER_KEYS.map(f => `<button data-face="${f}" class="${!me.photo && me.face === f ? 'on' : ''}" aria-label="${animalName(f)}" title="${animalName(f)}">${animal(f)}</button>`).join('')}</div>
+    <p class="muted small" style="margin:12px 0 6px">Or an animal</p>
     <div class="faces">${FACES.map(f => `<button data-face="${f}" class="${!me.photo && me.face === f ? 'on' : ''}" aria-label="${animalName(f)}" title="${animalName(f)}">${animal(f)}</button>`).join('')}</div>
     <p class="muted small" style="margin:12px 0 6px">Your colour</p>
     <div class="colors">${COLORS.map(c => `<button data-col="${c}" class="${me.c === c ? 'on' : ''}" style="background:${c}" aria-label="Colour"></button>`).join('')}</div>

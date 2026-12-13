@@ -120,11 +120,22 @@ const ANIMALS = {
 };
 
 export const FACES = Object.keys(ANIMALS);
-export const animalName = key => ANIMALS[key]?.[0] ?? 'Animal';
+
+// Anime-style characters: portraits made for Aura Nest by the project's author (Google Gemini), in public/characters.
+// Stored in a profile as "c:<name>", next to the animal emoji keys.
+export const CHARACTERS = {
+  'girl-bow': 'Girl with a bow', 'boy-hoodie': 'Boy in a hoodie', 'girl-puffs': 'Girl with curly puffs', 'boy-glasses': 'Boy with glasses',
+  'teen-girl': 'Teen girl', 'mom-ponytail': 'Mom with a ponytail', 'mom-kurta': 'Mom in a kurta', 'mom-hijab': 'Mom in a hijab',
+  'dad-sweater': 'Dad in a sweater', 'dad-beard': 'Dad with a beard', 'grandma': 'Grandma', 'grandpa': 'Grandpa',
+};
+export const CHARACTER_KEYS = Object.keys(CHARACTERS).map(k => `c:${k}`);
+export const animalName = key => key?.startsWith('c:') ? CHARACTERS[key.slice(2)] ?? 'Character' : ANIMALS[key]?.[0] ?? 'Animal';
 
 const cache = {};
 // The SVG for an animal (by its emoji key). Sized 1em × 1em, so `font-size` sets its size like an emoji did.
 export function animal(key) {
+  if (key?.startsWith('c:') && CHARACTERS[key.slice(2)])
+    return `<img class="char" src="/characters/${key.slice(2)}.webp" alt="${CHARACTERS[key.slice(2)]}" width="256" height="256" loading="lazy" decoding="async">`;
   const a = ANIMALS[key];
   if (!a) return key ?? '';
   return (cache[key] ??= `<svg class="animal" viewBox="0 0 100 100" width="1em" height="1em" role="img" aria-label="${a[0]}" xmlns="http://www.w3.org/2000/svg">${a[1]()}</svg>`);

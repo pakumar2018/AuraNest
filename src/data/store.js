@@ -70,15 +70,15 @@ export const store = {
     const cloud = createMemoryCloud(), dev = who => createNestService({ transport: cloud.server(who), keystore: memoryKeystore() });
     if (couple) return this.startCoupleDemo(cloud, dev);
     const mom = dev('mom::mom'), dad = dev('dad::dad');
-    await mom.createNest({ name: 'The Sunny Nest', profile: { name: 'Mom', face: '🦊', c: '#D94F5C', on: true } });
+    await mom.createNest({ name: 'The Sunny Nest', profile: { name: 'Mom', face: 'c:mom-ponytail', c: '#D94F5C', on: true } });
     await dad.acceptInvite(await mom.createInvite('parent'));
     const a = await mom.createKidLogin('anya.sunny'), l = await mom.createKidLogin('leo.sunny');
     const anya = dev(a.kidId), leo = dev(l.kidId);
     await anya.openNest(a.nestId); await leo.openNest(l.nestId); await mom.openNest(mom.nest.id);
     for (const d of [dad, anya, leo]) await d.openNest(mom.nest.id);
-    await dad.setProfile({ name: 'Dad', face: '🐻', c: '#6FA8DC' });
-    await anya.setProfile({ name: 'Anya', face: '🐰', c: '#8C6BB1', age: 9, on: true });
-    await leo.setProfile({ name: 'Leo', face: '🐯', c: '#E0A03A', age: 6 });
+    await dad.setProfile({ name: 'Dad', face: 'c:dad-sweater', c: '#6FA8DC' });
+    await anya.setProfile({ name: 'Anya', face: 'c:girl-bow', c: '#8C6BB1', age: 9, on: true });
+    await leo.setProfile({ name: 'Leo', face: 'c:boy-hoodie', c: '#E0A03A', age: 6 });
     const say = (d, vis, text, t, photo) => d.send('Message', { vis, channel: vis, data: { text, t, photo } });
     await say(dad, 'family', 'Good morning Nest! ☀️ Who wants pancakes on Saturday?', '8:02 AM');
     await say(anya, 'family', 'MEEEE 🥞🥞🥞', '8:05 AM'); await say(leo, 'family', '🥞🦖', '8:06 AM');
@@ -135,10 +135,10 @@ export const store = {
   // The couple tour: Sam and Alex, a "Just us two" Nest with no kid features.
   async startCoupleDemo(cloud, dev) {
     const sam = dev('sam::sam'), alex = dev('alex::alex');
-    await sam.createNest({ name: 'Sam & Alex', kind: 'couple', profile: { name: 'Sam', face: '🐼', c: '#8C6BB1', on: true } });
+    await sam.createNest({ name: 'Sam & Alex', kind: 'couple', profile: { name: 'Sam', face: 'c:mom-kurta', c: '#8C6BB1', on: true } });
     await alex.acceptInvite(await sam.createInvite('parent'));
     await sam.openNest(sam.nest.id); await alex.openNest(sam.nest.id);
-    await alex.setProfile({ name: 'Alex', face: '🦉', c: '#2F8F7A' });
+    await alex.setProfile({ name: 'Alex', face: 'c:dad-beard', c: '#2F8F7A' });
     const say = (d, text, t) => d.send('Message', { vis: 'family', channel: 'family', data: { text, t } });
     await say(alex, 'Landed! ✈️ Coffee at the usual place tomorrow?', '7:42 AM');
     await say(sam, 'Yes please ☕ I missed you', '7:44 AM');

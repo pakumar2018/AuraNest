@@ -497,3 +497,12 @@ body[data-season="spring"] .chip.par, body[data-season="summer"] .chip.par, body
 .kinds input:focus-visible + span { outline: 3px solid var(--sky); }
 .seg button:disabled:not(.on) { opacity: .45; cursor: not-allowed; }
 .menu .looks button { display: block; width: auto; text-align: center; padding: 6px 4px; font-size: 13px; }
+/* character portraits (public/characters) */
+.av .char { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block; }
+.chars { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.chars button { aspect-ratio: 1; border-radius: 50%; overflow: hidden; border: 3px solid transparent; padding: 0; background: var(--card); box-shadow: 0 2px 6px rgba(0, 0, 0, .08); }
+.chars button.on { border-color: var(--coral); box-shadow: 0 0 0 3px color-mix(in srgb, var(--coral) 25%, transparent); }
+.chars .char { width: 100%; height: 100%; object-fit: cover; display: block; }
+.vid .face .char { width: 1em; height: 1em; border-radius: 50%; object-fit: cover; }
+.scene h2 .char { width: 1.25em; height: 1.25em; border-radius: 50%; vertical-align: -0.25em; border: 2px solid #fff; object-fit: cover; }
+@media (max-width: 380px) { .chars { grid-template-columns: repeat(4, 1fr); } }
