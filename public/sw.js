@@ -1,7 +1,7 @@
 // Aura Nest service worker: makes the app installable, opens fast, shows a friendly page when offline, and
 // shows notifications. It never stores family data: no API responses and no Nest content are cached here,
 // only the app's own files (scripts, styles, icons), which are public anyway.
-const CACHE = 'aura-shell-v1';
+const CACHE = 'aura-shell-v2';
 const PRECACHE = ['/offline.html', '/icons/icon-192.png', '/manifest.webmanifest'];
 
 self.addEventListener('install', e => {
