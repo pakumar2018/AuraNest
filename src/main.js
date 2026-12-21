@@ -2,7 +2,7 @@
 // set up two-step sign-in before they continue (services/auth.js, Amplify Gen 3). Their Nest then opens through
 // the encrypted Nest service on the Gen 3 backend (services/gen3-transport.js).
 // "Take a tour" runs the same screens on a made-up family in the browser: no sign-in, nothing saved.
-import { FACES, CHARACTER_KEYS, animal, animalName } from './avatars.js';
+import { CHARACTER_KEYS, animal, animalName } from './avatars.js';
 import QRCode from 'qrcode';
 import { createDoodle } from './doodle.js';
 import { store, FAMILY, MESSAGES, ENTRIES, EVENTS, ANNOUNCE, RECAP } from './data/store.js';
@@ -18,7 +18,7 @@ import { createNestService } from './services/nest-service.js';
 import { browserKeystore } from './services/keystore.js';
 
 // ---------- family data: comes from the encrypted Nest service (see data/store.js) ----------
-const who = id => FAMILY.find(m => m.id === id) || { id, name: 'Someone', face: '🐣', c: '#999', role: 'kid' };
+const who = id => FAMILY.find(m => m.id === id) || { id, name: 'Someone', face: 'c:girl-bow', c: '#999', role: 'kid' };
 const NEST_NAME = () => store.nestName || 'Our Nest';
 let savedSeason = 'auto'; try { savedSeason = localStorage.getItem('nest-season') || 'auto'; } catch {}
 // The look: ✨ Anime (default) or Classic, chosen per person on this device (src/anime.css).
@@ -107,7 +107,7 @@ const parentNames = () => FAMILY.filter(m => m.role === 'parent').map(m => m.nam
 // ---------- helpers ----------
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const av = (m, cls = '', dot = false) => `<span class="av ${cls}${m.photo ? ' pic' : ''}" style="--c:${m.c}${m.photo ? `;background-image:url('${m.photo}')` : ''}">${m.photo ? '' : animal(m.face)}${dot && m.on ? '<span class="on"></span>' : ''}</span>`;
+const av = (m, cls = '', dot = false) => `<span class="av ${cls}${m.photo ? ' pic' : ''}" style="--c:${m.c}${m.photo ? `;background-image:url('${m.photo}')` : ''}">${m.photo ? '' : animal(m.face, m.role)}${dot && m.on ? '<span class="on"></span>' : ''}</span>`;
 const VIS = { family: ['fam', '👨‍👩‍👧 Family'], parents: ['par', '👪 Parents only'], me: ['me', '🔒 Just me'] };
 // "Just us two" Nests (no kids) say "Us both" where a family Nest says "Family".
 const isCouple = () => store.service?.nest?.kind === 'couple';
@@ -130,24 +130,7 @@ function toast(msg) {
   setTimeout(() => t.remove(), 2600);
 }
 
-const LOGO = `<svg class="logo" viewBox="0 0 64 64" aria-hidden="true">
-  <defs><linearGradient id="lgSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:color-mix(in srgb, var(--night) 80%, black)"/><stop offset="1" style="stop-color:var(--night-2)"/></linearGradient>
-  <radialGradient id="lgGlow" cx=".5" cy=".55" r=".5"><stop offset="0" stop-color="#FFD27A" stop-opacity=".7"/><stop offset="1" stop-color="#FFD27A" stop-opacity="0"/></radialGradient></defs>
-  <rect x="1" y="1" width="62" height="62" rx="18" fill="url(#lgSky)"/>
-  <circle cx="50" cy="13" r="5" fill="#F5D27A"/><circle cx="52.5" cy="11.5" r="4.4" style="fill:color-mix(in srgb, var(--night) 85%, black)"/>
-  <circle cx="11" cy="12" r="1.2" fill="#fff"/><circle cx="19" cy="7" r=".9" fill="#fff"/><circle cx="40" cy="7" r="1" fill="#fff"/><circle cx="8" cy="24" r=".9" fill="#fff"/><circle cx="57" cy="26" r="1" fill="#fff"/>
-  <circle cx="32" cy="34" r="22" fill="url(#lgGlow)"/>
-  <circle cx="20.5" cy="35" r="8.5" fill="#8FC1EA"/><circle cx="43.5" cy="35" r="8.5" fill="#E06371"/>
-  <circle cx="32" cy="30" r="10.5" fill="#F5C15A"/>
-  <path d="M21.6 28.5 Q22 17.5 32 17.2 Q42 17.5 42.4 28.5 Z" style="fill:var(--hat)"/><rect x="21.2" y="25.6" width="21.6" height="4" rx="2" fill="#FFFCF7"/>
-  <circle cx="32" cy="16.2" r="3.2" fill="#FFFCF7"/>
-  <circle cx="28.3" cy="32" r="1.6" fill="#22304A"/><circle cx="35.7" cy="32" r="1.6" fill="#22304A"/><path d="M30.2 34.6 L32 37 L33.8 34.6 Z" fill="#E8833A"/>
-  <circle cx="17.6" cy="34" r="1.4" fill="#22304A"/><circle cx="23" cy="34" r="1.4" fill="#22304A"/>
-  <circle cx="41" cy="34" r="1.4" fill="#22304A"/><circle cx="46.4" cy="34" r="1.4" fill="#22304A"/>
-  <path d="M8 40 Q32 36 56 40 Q54 57.5 32 58.5 Q10 57.5 8 40 Z" fill="#A8714A"/>
-  <path d="M11 46 Q32 43 53 46 M14 52 Q32 50 50 52" stroke="#7E5134" stroke-width="2" fill="none" stroke-linecap="round"/>
-  <path d="M6.5 41 Q9 36 14 39 Q18 35 23 38.5 Q27.5 35.5 32 38.5 Q36.5 35.5 41 38.5 Q46 35 50 39 Q55 36 57.5 41 Q32 45.5 6.5 41 Z" style="fill:var(--cap)"/>
-</svg>`;
+const LOGO = `<img class="logo" src="/icons/logo.webp" alt="Aura Nest" width="256" height="256" decoding="async">`;
 
 // ---------- seasons ----------
 // "auto" follows the calendar (northern hemisphere): Dec–Feb winter, Mar–May spring, Jun–Aug summer, Sep–Nov autumn.
@@ -234,7 +217,7 @@ function home() {
   const r = ANNOUNCE.reacts;
   // Anime look: a painted scene for the season (public/scenes, made for Aura Nest by the author with Google Gemini).
   const painted = look === 'anime';
-  return `<div class="scene${painted ? ' painted' : ''}">${painted ? `<img class="bg" src="/scenes/${season()}.webp" alt="" width="960" height="540" decoding="async">${season() === 'winter' ? snow(14) : ''}` : scene() + snow(22)}<div class="txt"><p>${todayText()} · ${SEASON_ICON[season()]}</p><h2>${greeting()}, ${esc(me.name)} ${me.photo ? '' : animal(me.face)}</h2></div></div>
+  return `<div class="scene${painted ? ' painted' : ''}">${painted ? `<img class="bg" src="/scenes/${season()}.webp" alt="" width="960" height="540" decoding="async">${season() === 'winter' ? snow(14) : ''}` : scene() + snow(22)}<div class="txt"><p>${todayText()} · ${SEASON_ICON[season()]}</p><h2>${greeting()}, ${esc(me.name)} ${me.photo ? '' : animal(me.face, me.role)}</h2></div></div>
   <div class="family-row">${FAMILY.map(m => `<div class="m">${av(m, '', true)}<span>${m.id === state.me ? 'You' : m.name}</span></div>`).join('')}</div>
   <div class="pad stack" style="margin-top:12px">
     <div class="tiles">
@@ -671,8 +654,6 @@ function profileCard() {
         ${me.photo ? '<button class="tb" data-prof="nophoto">Use a character</button>' : ''}</div></div></div>
     <p class="muted small" style="margin:12px 0 6px">${me.photo ? 'Or pick a character instead' : 'Pick your character'}</p>
     <div class="chars">${CHARACTER_KEYS.map(f => `<button data-face="${f}" class="${!me.photo && me.face === f ? 'on' : ''}" aria-label="${animalName(f)}" title="${animalName(f)}">${animal(f)}</button>`).join('')}</div>
-    <p class="muted small" style="margin:12px 0 6px">Or an animal</p>
-    <div class="faces">${FACES.map(f => `<button data-face="${f}" class="${!me.photo && me.face === f ? 'on' : ''}" aria-label="${animalName(f)}" title="${animalName(f)}">${animal(f)}</button>`).join('')}</div>
     <p class="muted small" style="margin:12px 0 6px">Your colour</p>
     <div class="colors">${COLORS.map(c => `<button data-col="${c}" class="${me.c === c ? 'on' : ''}" style="background:${c}" aria-label="Colour"></button>`).join('')}</div>
     <p class="muted small" style="margin:10px 0 0">🔐 Your photo is encrypted on this device. Only your Nest can see it.</p>
@@ -805,13 +786,13 @@ function openCall(kind) {
   const draw = () => {
     let feed;
     if (mode === 'group') {
-      feed = `<div class="grid4">${FAMILY.map(m => `<div class="vid" style="background:${tileBg(m)}"><span class="face">${animal(m.face)}</span><span class="lbl">${m.id === state.me ? 'You' : m.name}${m.id === state.me && !mic ? ' 🔇' : ''}</span></div>`).join('')}</div>`;
+      feed = `<div class="grid4">${FAMILY.map(m => `<div class="vid" style="background:${tileBg(m)}"><span class="face">${animal(m.face, m.role)}</span><span class="lbl">${m.id === state.me ? 'You' : m.name}${m.id === state.me && !mic ? ' 🔇' : ''}</span></div>`).join('')}</div>`;
     } else if (mode === 'voice' && !cam) {
       feed = `<div class="voice">${av(other, 'ring')}<div style="font:600 15px var(--body);opacity:.8">Voice call · 00:42</div></div>`;
     } else {
       const big = swapped ? me : other, small = swapped ? other : me;
-      feed = `<div class="vid" style="background:${tileBg(big)}"><span class="face">${sharing && big === me ? '🖥️' : animal(big.face)}</span></div>
-        <div class="pip ${!cam && small === me ? 'off' : ''}" id="pip"><div class="vid" style="background:${tileBg(small)}"><span class="face">${sharing && small === me ? '🖥️' : animal(small.face)}</span></div></div>`;
+      feed = `<div class="vid" style="background:${tileBg(big)}"><span class="face">${sharing && big === me ? '🖥️' : animal(big.face, big.role)}</span></div>
+        <div class="pip ${!cam && small === me ? 'off' : ''}" id="pip"><div class="vid" style="background:${tileBg(small)}"><span class="face">${sharing && small === me ? '🖥️' : animal(small.face, small.role)}</span></div></div>`;
     }
     el.innerHTML = `<div class="feed">${feed}
       <div class="head"><h3>${mode === 'group' ? esc(NEST_NAME()) : esc(other.name)}</h3><div class="e2e">🔐 End-to-end encrypted${mode === 'group' ? ` · ${FAMILY.length} people` : ' · 00:42'}</div></div>
@@ -1350,7 +1331,7 @@ const FORMS = {
     // Google Drive: Google's window first (it must open straight from the tap), then the Nest, then the link.
     const code = new FormData(f).get('store') === 'drive' ? await drive.nestCode() : null;
     const svc = await nestService();
-    await svc.createNest({ name, kind, profile: { name: firstName(A.user), face: '🦊', c: '#D94F5C', on: true } });
+    await svc.createNest({ name, kind, profile: { name: firstName(A.user), face: 'c:mom-ponytail', c: '#D94F5C', on: true } });
     let notice = '';
     if (code) {
       try { await svc.call('setMediaStore', { nestId: svc.nest.id, store: 'drive', code }); notice = `Welcome to ${name} 🔐 Photos and videos go to your Google Drive.`; }
@@ -1422,7 +1403,7 @@ async function ensureProfile(svc) {
   if (!mine || mine.profile) return;
   const kid = isKidAccount(A.user), raw = kid ? String(A.user?.name ?? '').split(/[._-]/)[0] : firstName(A.user);
   const name = (raw.charAt(0).toUpperCase() + raw.slice(1)) || 'Me';
-  await svc.setProfile({ name, face: kid ? '🐰' : '🐻' });
+  await svc.setProfile({ name, face: kid ? 'c:girl-bow' : 'c:dad-sweater' });
   await svc.refresh();
 }
 let lastMemberCount = 0;

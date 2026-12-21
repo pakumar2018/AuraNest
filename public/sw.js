@@ -2,7 +2,7 @@
 // shows notifications. It never stores family data: no API responses and no Nest content are cached here,
 // only the app's own files (scripts, styles, icons), which are public anyway.
 const CACHE = 'aura-shell-v2';
-const PRECACHE = ['/offline.html', '/icons/icon-192.png', '/manifest.webmanifest'];
+const PRECACHE = ['/offline.html', '/icons/icon-192.png', '/icons/logo.webp', '/manifest.webmanifest'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(PRECACHE)).then(() => self.skipWaiting()));

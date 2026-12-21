@@ -33,7 +33,7 @@ async function loadRecap() {
 }
 async function reload() {
   const n = svc.nest;
-  clear(FAMILY).push(...n.members.map((m, i) => ({ id: m.id, role: m.role, name: m.profile?.name || 'New member', face: m.profile?.face || '🐣', c: m.profile?.c || PALETTE[i % 4], age: m.profile?.age, on: !!m.profile?.on, photo: m.profile?.photo || null })));
+  clear(FAMILY).push(...n.members.map((m, i) => ({ id: m.id, role: m.role, name: m.profile?.name || 'New member', face: m.profile?.face || (m.role === 'kid' ? 'c:girl-bow' : 'c:dad-sweater'), c: m.profile?.c || PALETTE[i % 4], age: m.profile?.age, on: !!m.profile?.on, photo: m.profile?.photo || null })));
   clear(MESSAGES).push(...(await svc.list('Message')).map(toMessage));
   clear(ENTRIES).push(...(await svc.list('Entry')).map(toEntry).reverse());
   clear(EVENTS).push(...(await svc.list('Event')).map(toEvent).sort((a, b) => a.at - b.at));
